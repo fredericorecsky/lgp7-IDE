@@ -1,0 +1,63 @@
+import unittest
+
+from editor.api import DOCS, get_doc
+from pathlib import Path
+
+from editor.markdown_render import render_doc, render_page
+
+FIXTURE = Path(__file__).resolve().parent / 'fixtures' / 'preview-check.md'
+
+
+class MarkdownRenderTest(unittest.TestCase):
+    def test_worktree_links_carry_their_path_and_others_lose_their_href(self):
+        text = '[a](other.md) [b](../up/x.md#part) [c](https://example.com) [d](../../out.md) [e](#here)\n\n## Here'
+        page = render_page(text, 'docs/guide.md').html
+        self.assertIn('data-path="docs/other.md"', page)
+        self.assertIn('data-path="up/x.md"', page)
+        self.assertNotIn('href="https://example.com"', page)
+        self.assertNotIn('data-path="../out.md"', page)
+        self.assertIn('href="#here"', page)
+        self.assertIn('id="here"', page)
+
+    def test_scripts_carry_the_nonce_and_mermaid_comes_only_with_a_diagram(self):
+        plain = render_page('# Title', 'a.md')
+        self.assertIn(f'<script nonce="{plain.nonce}">', plain.html)
+        self.assertNotIn('mermaid.initialize', plain.html)
+        diagram = render_page('```mermaid\ngraph TD; A-->B\n```', 'a.md')
+        self.assertIn('mermaid.initialize', diagram.html)
+        self.assertNotEqual(plain.nonce, diagram.nonce)
+
+    def test_front_matter_is_a_table_and_not_markdown(self):
+        text = '---\nstate: waiting\ntags:\n  - a\n  - b\ntitle: <x>\n---\n\n# Body\n'
+        page = render_page(text, 'a.md').html
+        self.assertIn('<tr><th>state</th><td>waiting</td></tr>', page)
+        self.assertIn('<tr><th>tags</th><td>  - a\n  - b</td></tr>', page)
+        self.assertIn('<td>&lt;x&gt;</td>', page)
+        self.assertNotIn('<hr', page)
+        self.assertIn('id="body"', page)
+        self.assertNotIn('class="front-matter"', render_page('# No front matter\n\n---\n', 'a.md').html)
+
+    def test_the_editors_documents_render_for_the_page_without_raw_html(self):
+        page = get_doc(None, {'name': 'help'})['html']
+        self.assertIn('id="menus"', page)
+        self.assertIn('href="#llm-notes"', page)
+        for name in DOCS:
+            self.assertTrue(get_doc(None, {'name': name})['html'].startswith('<'))
+        self.assertNotIn('<script', render_doc('<script>alert(1)</script>\n\nText <b>x</b>.', 'a.md'))
+        with self.assertRaises(FileNotFoundError):
+            get_doc(None, {'name': '../settings.user'})
+
+
+    def test_the_preview_check_page(self):
+        page = render_page(FIXTURE.read_text(encoding='utf-8'), 'tests/fixtures/preview-check.md')
+        self.assertIn('mermaid.initialize', page.html)
+        self.assertGreaterEqual(page.html.count('class="language-mermaid"'), 3)
+        for target in ('README.md', 'GUIDELINES.md', 'editor/server.py'):
+            self.assertIn(f'data-path="{target}"', page.html)
+        self.assertNotIn('href="https://mermaid.js.org"', page.html)
+        # Leaving the worktree: plain text, the target only as a hover title (no href, no data-path).
+        self.assertIn('<a class="outside" title="../../../../outside.md">outside</a>', page.html)
+        self.assertIn('id="flowchart"', page.html)
+
+if __name__ == '__main__':
+    unittest.main()

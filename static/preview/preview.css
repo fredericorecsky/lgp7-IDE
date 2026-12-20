@@ -1,0 +1,93 @@
+/* The Markdown preview: inlined into each preview page (the sandboxed frame cannot load it). Light and dark. */
+:root {
+  --bg: #fdfdfc;
+  --fg: #23262b;
+  --soft: #4a5058;
+  --muted: #7a8089;
+  --line: #e4e6ea;
+  --code-bg: #f3f4f6;
+  --code-fg: #3b3f46;
+  --accent: #2f6fde;
+  --quote: #c9d6f2;
+  --row: #f8f9fa;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1d2024;
+    --fg: #e3e6ea;
+    --soft: #c3c8cf;
+    --muted: #8b929a;
+    --line: #30353b;
+    --code-bg: #262a2f;
+    --code-fg: #d7dbe0;
+    --accent: #7aa7ff;
+    --quote: #3a4a6b;
+    --row: #22262a;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15.5px/1.7 var(--sans); font-feature-settings: "kern", "liga";
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 2rem 4rem; }
+main > :first-child { margin-top: 0; }
+
+/* Headings: a clear scale, tight leading, a quiet rule under the top two */
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; font-weight: 650; letter-spacing: -0.012em; margin: 2.2em 0 0.6em; scroll-margin-top: 1rem; }
+h1 { font-size: 2rem; letter-spacing: -0.02em; padding-bottom: 0.35em; border-bottom: 1px solid var(--line); }
+h2 { font-size: 1.45rem; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
+h3 { font-size: 1.18rem; }
+h4 { font-size: 1rem; }
+h5, h6 { font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+
+p, ul, ol, dl, blockquote, pre, table, figure { margin: 0 0 1.1em; }
+strong { font-weight: 650; }
+ul, ol { padding-left: 1.6em; }
+li + li { margin-top: 0.25em; }
+li > ul, li > ol { margin: 0.25em 0 0; }
+li::marker { color: var(--muted); }
+hr { border: 0; height: 1px; background: var(--line); margin: 2.5em 0; }
+
+/* Links: worktree links open in the editor, links that leave it are plain text */
+a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 0.18em; }
+a:hover { text-decoration-color: var(--accent); }
+a.outside { color: inherit; text-decoration: underline dotted var(--muted); cursor: help; }
+
+blockquote { margin-left: 0; padding: 0.15em 0 0.15em 1.1em; border-left: 3px solid var(--quote); color: var(--soft); }
+blockquote > :last-child { margin-bottom: 0; }
+
+/* Code */
+code, pre, kbd { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--code-bg); color: var(--code-fg); padding: 0.12em 0.38em; border-radius: 4px; }
+pre {
+  background: var(--code-bg); color: var(--code-fg); padding: 1em 1.15em; border-radius: 8px;
+  overflow: auto; line-height: 1.55; border: 1px solid var(--line);
+}
+pre code { background: none; padding: 0; border-radius: 0; font-size: inherit; }
+kbd { padding: 0.1em 0.4em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--bg); }
+
+/* Tables: rounded frame, light rows */
+table { border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; display: block; max-width: 100%; overflow-x: auto; width: max-content; }
+th, td { padding: 0.5em 0.85em; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { font-weight: 600; font-size: 0.9em; background: var(--row); }
+tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) td { background: var(--row); }
+/* Front matter: a quiet key/value table above the text, not one of the document's own tables. */
+table.front-matter { font-size: 0.85em; color: var(--muted); margin-bottom: 1.6em; }
+table.front-matter th { font-size: 1em; font-weight: 500; background: var(--row); }
+table.front-matter td { background: none; white-space: pre-wrap; font-family: var(--mono); }
+
+img { max-width: 100%; height: auto; border-radius: 6px; }
+
+/* Mermaid diagrams */
+.mermaid { margin: 0 0 1.4em; padding: 1em; border: 1px solid var(--line); border-radius: 8px; text-align: center; overflow-x: auto; }
+.mermaid svg { max-width: 100%; height: auto; }
+.mermaid-error { color: #c53030; white-space: pre-wrap; text-align: left; font-family: var(--mono); font-size: 0.85em; }

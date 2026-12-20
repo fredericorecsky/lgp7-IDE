@@ -1,0 +1,80 @@
+# Editor settings: the defaults, in git. Local values go in settings.user.toml (git-ignored), which overrides this
+# file key by key; tables merge the same way. Read once at start: a change needs `make stop && make run`.
+
+# Folder whose git checkouts become the worktrees. settings.user.toml usually sets `roots` instead, a list whose
+# first folder is used (more to come); the first run writes it from the folder chosen in the page.
+root = "~"
+# Folder levels below root searched for checkouts. The search stops at a checkout (no nested repositories).
+max_depth = 3
+# Folder names never searched, at any depth. Hidden and symlinked folders are always skipped.
+exclude = []
+# Plain folders under root listed after the checkouts: browsable, no git marks.
+directories = []
+# Port on 127.0.0.1. The host is not a setting: the editor never listens on another address.
+port = 8765
+# Largest file opened as text, in bytes; larger files show a notice.
+max_text_bytes = 2_000_000
+
+[plugins]
+# Plugins to load, by module name in plugins/ (plugins/<name>.py), in this order; hooks run in this order too.
+# A plugin not listed is never imported. settings.user.toml's `enabled` replaces this whole list.
+# These need nothing installed, or say so in the Info view when their program (terraform, docker, openssl,
+# ssh-keygen, gpg, pdfinfo) is missing:
+enabled = [
+    "python_syntax", "json_files", "xml_files", "csv_files", "makefile", "web",
+    "images", "pdf", "archives", "numpy_files", "parquet",
+    "certificates", "ssh_keys", "terraform", "terraform_plan", "dockerfile", "compose",
+]
+# Shipped too, off until set up (add them to `enabled` in settings.user.toml):
+#   "ruff", "sql", "yaml_lint": need the plugins' venv (make plugins-venv) and their [plugins.<name>] path below;
+#   "dependencies": asks PyPI's public API about the packages of requirements files (network);
+#   "github": the pull request of a branch, through an installed and logged-in `gh` (network).
+# Seconds a hook may run before it is skipped and its plugin marked failing. The save goes on without it.
+hook_timeout_sec = 10
+
+# Each plugin reads its own table, [plugins.<name>]; its keys are listed in docs/plugins.md and its docstring.
+# For the plugins' venv made by make plugins-venv (paths are relative to where the editor runs):
+# [plugins.ruff]
+# binary = ".venv-plugins/bin/ruff"
+# [plugins.sql]
+# python = ".venv-plugins/bin/python"
+# [plugins.yaml_lint]
+# python = ".venv-plugins/bin/python"
+
+[appearance]
+# Set from Worktree → Appearance, which writes settings.user.toml; applies without a restart.
+# Skin of the page around the editor: "ludicrous" (Ludicrous Good Phone 7: big thin lowercase headings, plain-text
+# actions; black in the OS's dark mode, white in its light mode) or "none" (the plain page).
+skin = "ludicrous"
+# Light or dark: "auto" follows the OS, "light" or "dark" overrides it.
+mode = "auto"
+# The notification bar across the top (what a shortcut did, what a plugin says): "on" or "off".
+notifications = "on"
+# Among them, the one saying the files view switched (all files, changed only): "on" or "off".
+files_notice = "on"
+# Which side of the editor a preview (Markdown) shows on in the split view: "right" (the default) or "left".
+preview_side = "right"
+# CodeMirror colour theme while the OS is in light mode, and in dark mode (the ludicrous ones match the skin).
+theme_light = "ludicrous-light"
+theme_dark = "ludicrous"
+# Font of code (editor, diffs), one installed on this machine, and its size in pixels.
+code_font = "SF Mono"
+code_font_size = 13
+# Font of the left panel (worktree picker, file tree), "System UI" for the interface's own, and its size in pixels.
+panel_font = "Selawik"
+panel_font_size = 13
+
+[shortcuts]
+# Keyboard shortcuts: modifiers (Ctrl, Alt, Shift, Meta) and one key, joined by '+'; "" leaves an action without
+# one. Letters and digits match the physical key (Alt+M works on a Mac). Applies on the next page load.
+# Switch between regular mode (All files) and change mode (Changed only).
+mode = "Alt+M"
+# Close the active tab, as its × does.
+close_tab = "Alt+W"
+# Cycle the active tab's views, as a click on it does.
+cycle_tab = "Alt+T"
+# Leave an LLM note on the selection, the file, or (no tab open) the worktree.
+llm_note = "Alt+N"
+# Change mode: stage the active tab's file (git add; unsaved edits saved first), close it, and open the next file
+# with unstaged changes, to review them one by one. A for accept.
+stage_close = "Alt+A"

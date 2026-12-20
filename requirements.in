@@ -1,0 +1,4 @@
+# The editor's own packages (its venv: make venv). make lock pins them with hashes into requirements.txt, taking
+# no release younger than two weeks. Plugins' packages live apart: plugins/requirements.in.
+# The Markdown preview. 3.8.1+ fixes CVE-2025-69534 (malformed HTML-like text crashing the parser).
+markdown==3.11.4

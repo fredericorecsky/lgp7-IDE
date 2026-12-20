@@ -1,0 +1,8 @@
+# Packages plugins use, installed only in the plugins' venv (make plugins-venv), never in the editor's.
+# make plugins-lock pins them with hashes into requirements.txt, taking no release younger than two weeks.
+# sql: PostgreSQL's own parser (libpg_query).
+pglast==8.9
+# ruff: used when a worktree has no ruff of its own (see plugins/ruff.py).
+ruff==0.17.7
+# yaml: yamllint (and the PyYAML it brings) checks YAML syntax and style.
+yamllint==1.38.0

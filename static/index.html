@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LGP7 IDE</title>
+  <link rel="stylesheet" href="/static/vendor/codemirror.min.css">
+  <link rel="stylesheet" href="/static/vendor/material-darker.min.css">
+  <link rel="stylesheet" href="/static/vendor/eclipse.min.css">
+  <link rel="stylesheet" href="/static/vendor/idea.min.css">
+  <link rel="stylesheet" href="/static/vendor/neat.min.css">
+  <link rel="stylesheet" href="/static/vendor/elegant.min.css">
+  <link rel="stylesheet" href="/static/vendor/solarized.min.css">
+  <link rel="stylesheet" href="/static/vendor/duotone-light.min.css">
+  <link rel="stylesheet" href="/static/vendor/base16-light.min.css">
+  <link rel="stylesheet" href="/static/vendor/dracula.min.css">
+  <link rel="stylesheet" href="/static/vendor/monokai.min.css">
+  <link rel="stylesheet" href="/static/vendor/nord.min.css">
+  <link rel="stylesheet" href="/static/vendor/darcula.min.css">
+  <link rel="stylesheet" href="/static/vendor/gruvbox-dark.min.css">
+  <link rel="stylesheet" href="/static/vendor/oceanic-next.min.css">
+  <link rel="stylesheet" href="/static/vendor/ayu-dark.min.css">
+  <link rel="stylesheet" href="/static/vendor/tomorrow-night-eighties.min.css">
+  <link rel="stylesheet" href="/static/themes.css">
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/skins.css">
+  <script src="/static/vendor/codemirror.min.js"></script>
+  <script src="/static/vendor/simple.min.js"></script>
+  <script src="/static/vendor/python.min.js"></script>
+  <script src="/static/vendor/javascript.min.js"></script>
+  <script src="/static/vendor/xml.min.js"></script>
+  <script src="/static/vendor/yaml.min.js"></script>
+  <script src="/static/vendor/markdown.min.js"></script>
+  <script src="/static/vendor/shell.min.js"></script>
+  <script src="/static/vendor/css.min.js"></script>
+  <script src="/static/vendor/sql.min.js"></script>
+  <script src="/static/vendor/dockerfile.min.js"></script>
+  <script src="/static/vendor/toml.min.js"></script>
+  <script src="/static/vendor/perl.min.js"></script>
+  <script src="/static/vendor/clike.min.js"></script>
+  <script src="/static/vendor/go.min.js"></script>
+  <script src="/static/vendor/rust.min.js"></script>
+  <script src="/static/vendor/ruby.min.js"></script>
+  <script src="/static/vendor/lua.min.js"></script>
+  <script src="/static/vendor/htmlmixed.min.js"></script>
+  <script src="/static/vendor/php.min.js"></script>
+  <script src="/static/vendor/properties.min.js"></script>
+  <script src="/static/vendor/nginx.min.js"></script>
+  <script src="/static/vendor/diff.min.js"></script>
+  <script src="/static/vendor/jinja2.min.js"></script>
+  <script src="/static/vendor/groovy.min.js"></script>
+  <script src="/static/vendor/protobuf.min.js"></script>
+  <script src="/static/vendor/powershell.min.js"></script>
+  <script src="/static/vendor/cmake.min.js"></script>
+  <script src="/static/vendor/swift.min.js"></script>
+  <script src="/static/vendor/r.min.js"></script>
+  <script src="/static/vendor/haskell.min.js"></script>
+  <script src="/static/vendor/erlang.min.js"></script>
+  <script src="/static/vendor/clojure.min.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+  <aside class="side">
+    <section class="block">
+      <h2 class="label"><button id="worktree-title" type="button" class="title">Worktree</button></h2>
+      <select id="worktree" aria-label="Worktree"></select>
+    </section>
+    <section class="block grow">
+      <h2 class="label">
+        <button id="files-title" type="button" class="title">Files <span id="files-view" class="muted"></span></button>
+      </h2>
+      <div id="tree" class="tree" role="tree"></div>
+    </section>
+  </aside>
+  <main class="main">
+    <div class="tabbar">
+      <nav id="tabs" class="tabs" role="tablist"></nav>
+    </div>
+    <div id="views" class="views">
+      <div id="empty" class="empty">
+        <div class="empty-main">
+        <p id="mode-pivot" class="mode-pivot" aria-label="Files view"><span data-view="all">all files</span><span data-view="changed">changed only</span></p>
+        <section id="commit-box" class="commit-box" hidden>
+          <h2 class="label">Commit <span id="commit-count" class="muted"></span></h2>
+          <textarea id="commit-message" rows="6" placeholder="Commit message" aria-label="Commit message"></textarea>
+          <div class="row">
+            <span id="commit-result" class="muted"></span>
+            <button id="commit" type="button" class="primary" title="Commit (Cmd/Ctrl+Enter)">Commit</button>
+          </div>
+        </section>
+        <div id="actions" class="actions"></div>
+        <p class="muted">or pick a file on the left.</p>
+        </div>
+        <aside id="worktree-info" class="worktree-info" aria-label="Worktree" hidden></aside>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

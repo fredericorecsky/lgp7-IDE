@@ -1,0 +1,360 @@
+/* Two columns: the options on the left, the open tabs on the right; stacked on a narrow screen. */
+:root {
+  --bg: #f7f7f5;
+  --panel: #ffffff;
+  --fg: #1f2328;
+  --muted: #6b7178;
+  --line: #dcdfe3;
+  --accent: #2f6fde;
+  --dirty: #8fb0e6;
+  --dirty-idle: #c4c8ce;
+  --dirty-error: #f0a3a3;
+  --added: #e6f4ea;
+  --removed: #fbe9e9;
+  --changed: #fff6dc;
+  --mark-m: #b7791f;
+  --mark-a: #2f855a;
+  --mark-d: #c53030;
+  --mark-u: #6b7178;
+  --problem-error: #d1242f;
+  --problem-warning: #bf8700;
+  --problem-line-error: #fde8e8;
+  --problem-line-warning: #fdf3d8;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Selawik", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light;
+}
+/* Dark mode: <html data-mode="dark">, set from Appearance (the OS's mode by default). */
+:root[data-mode="dark"] {
+  --bg: #16181b;
+  --panel: #1d2024;
+  --fg: #e3e6ea;
+  --muted: #8b929a;
+  --line: #2e3237;
+  --accent: #6ea0ff;
+  --dirty: #4a6699;
+  --dirty-idle: #5a6068;
+  --dirty-error: #8a3a3f;
+  --added: #1d3324;
+  --removed: #3a1f22;
+  --changed: #3a321c;
+  --mark-m: #e0b354;
+  --mark-a: #68c58b;
+  --mark-d: #f07878;
+  --mark-u: #8b929a;
+  --problem-error: #ff6b6b;
+  --problem-warning: #e3b341;
+  --problem-line-error: #3d2226;
+  --problem-line-warning: #3a321c;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.45 var(--sans);
+}
+button, select { font: inherit; color: inherit; }
+button {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, .tree-item:focus-visible, .title:focus-visible, .tab:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+button.small { padding: 1px 8px; font-size: 12px; }
+select { width: 100%; padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+.muted { color: var(--muted); }
+.label { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Left column */
+.side {
+  display: flex; flex-direction: column; min-height: 0; height: 100vh;
+  background: var(--panel); border-right: 1px solid var(--line);
+}
+.block { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.block.grow { flex: 1; min-height: 0; overflow: auto; }
+/* The left panel's font and size from Worktree → Appearance (set on :root by appearance.js). */
+.tree, #worktree { font-family: var(--panel-font, var(--mono)); font-size: var(--panel-font-size, 13px); }
+.tree-item {
+  display: flex; gap: 6px; align-items: center; padding: 1px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap;
+}
+.tree-item:hover { background: var(--bg); }
+.tree-item.deleted .name { text-decoration: line-through; color: var(--muted); }
+/* Ignored by git (.gitignore): dimmed and slanted, so it reads as not part of the project. */
+.tree-item.ignored .name { color: var(--muted); font-style: italic; opacity: 0.7; }
+.tree-item .twisty { width: 1em; color: var(--muted); }
+.tree-item .name { overflow: hidden; text-overflow: ellipsis; }
+.tree-children { padding-left: 14px; }
+.mark { margin-left: auto; font-size: 11px; font-weight: 700; }
+.mark.staged { color: var(--mark-a); }
+.mark-M { color: var(--mark-m); } .mark-A { color: var(--mark-a); } .mark-D { color: var(--mark-d); } .mark-U { color: var(--mark-u); }
+
+/* Section titles open a menu to their right */
+.title {
+  border: 0; background: none; padding: 0; font: inherit; color: inherit; letter-spacing: inherit;
+  text-transform: inherit; cursor: pointer;
+}
+.title::after { content: " ▸"; }
+.title[aria-expanded="true"]::after { content: " ◂"; }
+.title:hover { color: var(--fg); }
+.title.alert::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--problem-error); vertical-align: 1px; }
+.title .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.menu {
+  position: fixed; z-index: 10; min-width: 12em; padding: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+.menu-item {
+  display: flex; gap: 6px; width: 100%; border: 0; border-radius: 4px; padding: 4px 8px; background: none;
+  text-align: left; font-size: 13px;
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--bg); outline: none; }
+.menu-item .check { width: 1em; color: var(--accent); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+/* A section title's menu, as a page over the right column. */
+.main { position: relative; }
+.menu-page { position: absolute; inset: 0; z-index: 10; padding: 32px 40px; background: var(--bg); overflow: auto; }
+.menu-page-title { margin: 0 0 16px; font-size: 20px; font-weight: 600; }
+.menu-page-subtitle { margin: -10px 0 18px; font-size: 13px; color: var(--muted); }
+.menu-page-body { display: grid; grid-template-columns: minmax(14rem, 28rem) minmax(12rem, 26rem); gap: 40px; align-items: start; }
+.menu-page-items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.menu-page-about { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.menu-toggle { gap: 8px; }
+.menu-toggle .switch-text { order: 1; }
+.menu-toggle .menu-toggle-label { order: 2; }
+.menu-toggle .switch-track { order: 0; }
+.menu-page-items .menu-item { font-size: 15px; width: auto; }
+.menu-page-items hr { align-self: stretch; border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+/* A page of controls in a tab (Appearance). */
+.page { flex-direction: column; padding: 24px 32px; overflow: auto; max-width: 48rem; }
+
+/* Right column */
+.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+.tabbar { display: flex; align-items: center; gap: 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }
+.tab {
+  display: flex; align-items: center; gap: 7px; padding: 7px 12px 7px 8px; border-right: 1px solid var(--line);
+  white-space: nowrap; cursor: pointer; font-size: 15px; color: var(--muted);
+}
+.tab.active { color: var(--fg); background: var(--bg); }
+.tab .kind { font-size: 13px; color: var(--muted); }
+/* The frame of a tab and its view: blue while typing unsaved changes, light gray after a pause, light red while
+   plugins report an error (also on a saved file). */
+.tab.dirty, .view.dirty { --frame: var(--dirty); }
+.tab.idle, .view.idle { --frame: var(--dirty-idle); }
+.tab.has-errors, .view.has-errors { --frame: var(--dirty-error); }
+.tab.dirty, .tab.has-errors { box-shadow: inset 0 0 0 2px var(--frame); color: var(--fg); }
+.view.dirty::after, .view.has-errors::after {
+  content: ""; position: absolute; inset: 0; border: 2px solid var(--frame); pointer-events: none; z-index: 5;
+}
+.tab .close { border: 0; background: none; padding: 0 3px; font-size: 16px; line-height: 1; color: var(--muted); }
+.views { position: relative; flex: 1; min-height: 0; }
+.view { position: absolute; inset: 0; display: flex; min-width: 0; }
+.view[hidden] { display: none; }
+/* Markdown layouts: a click on the active tab goes split -> preview only -> file only. */
+.view[data-layout="preview"] > .pane:first-child, .view[data-layout="file"] > .pane + .pane { display: none; }
+.view[data-layout="preview"] > .pane + .pane { border-left: 0; }
+/* Appearance → Preview side "left": in a split view the preview pane (the second in the DOM) comes first. */
+html[data-preview-side="left"] .view.with-preview[data-layout="split"] { flex-direction: row-reverse; }
+html[data-preview-side="left"] .view.with-preview[data-layout="split"] > .pane + .pane { border-left: 0; border-right: 1px solid var(--line); }
+.empty {
+  height: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 32px;
+  padding: 24px; overflow: auto;
+}
+.empty-main { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* The worktree's metadata beside the actions (Changed view). */
+.worktree-info { width: min(22rem, 100%); padding-left: 24px; border-left: 1px solid var(--line); font-size: 13px; }
+.worktree-info[hidden] { display: none; }
+.worktree-info h3 { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.worktree-info h3:first-child { margin-top: 0; }
+.worktree-info p, .worktree-info ul { margin: 0; }
+.worktree-info ul { padding: 0; list-style: none; }
+.worktree-info li { display: flex; gap: 8px; padding: 2px 0; }
+.worktree-info code { font-family: var(--mono); color: var(--muted); }
+.worktree-info .when { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.worktree-info .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worktree-info .notes li { display: block; }
+.note-item { display: block; width: 100%; padding: 4px 6px; border: 0; border-radius: 4px; background: none; text-align: left; color: inherit; }
+.note-item:hover, .note-item:focus-visible { background: var(--bg); }
+.note-place { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.note-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.empty[hidden] { display: none; }
+.empty-main > p { margin: 0; }
+/* Which files view is on, on the action screen: both names, the current one in the text colour. */
+.mode-pivot { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.mode-pivot .current { color: var(--fg); font-weight: 600; }
+/* The notification bar (components/toast.js): across the top, slides in, leaves after a few seconds. */
+.toast {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; gap: 10px; align-items: baseline;
+  padding: 6px 16px; background: var(--fg); color: var(--bg); font-size: 13px;
+  transform: translateY(-100%); transition: transform 0.2s ease-out; pointer-events: none;
+}
+.toast.shown { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 6px 16px; }
+button.primary:hover { filter: brightness(1.08); }
+button:disabled { opacity: 0.6; cursor: progress; }
+.commit-box { width: min(36rem, 100%); margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px; }
+.commit-box[hidden] { display: none; }
+.commit-box textarea, .field {
+  width: 100%; padding: 8px 10px; font: 13px/1.5 var(--mono); color: var(--fg); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 4px; resize: vertical;
+}
+.commit-box textarea:focus, .field:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+#commit-result { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+#commit-result.error { color: var(--mark-d); }
+
+/* Folder pickers (pathpicker.js): crumbs and entries */
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-family: var(--mono); font-size: 13px; }
+.crumb { border: 0; background: none; padding: 1px 4px; color: var(--accent); }
+.crumb:last-child { color: var(--fg); font-weight: 600; }
+.folders {
+  list-style: none; margin: 8px 0; padding: 4px; height: 14rem; overflow: auto;
+  border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 13px;
+}
+.folders li { padding: 2px 6px; border-radius: 3px; }
+.folders .folder, .folders .file { cursor: pointer; }
+.folders .folder:hover, .folders .folder:focus-visible, .folders .file:hover, .folders .file:focus-visible { background: var(--bg); outline: none; }
+.folders .picked { background: var(--bg); box-shadow: inset 2px 0 0 var(--accent); }
+.toggle { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.toggle[hidden] { display: none; }
+.pane { flex: 1; min-width: 0; height: 100%; overflow: auto; }
+.pane + .pane { border-left: 1px solid var(--line); }
+/* Code: font and size from Worktree → Appearance (set on :root by appearance.js). */
+.CodeMirror { height: 100%; font-family: var(--code-font, var(--mono)); font-size: var(--code-font-size, 13px); }
+.preview-frame, .raw-frame { width: 100%; height: 100%; border: 0; }
+.raw-frame { background: #fff; }
+.raw-media { max-width: 100%; max-height: 100%; margin: auto; display: block; }
+.raw-pane { display: flex; align-items: center; justify-content: center; padding: 16px; }
+.notice { margin: 24px; }
+
+/* Diff */
+.diff { width: 100%; border-collapse: collapse; font-family: var(--code-font, var(--mono)); font-size: var(--code-font-size, 13px); table-layout: fixed; }
+.diff td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; word-break: break-all; }
+.diff col.no { width: 4.5em; }
+.diff td.no { text-align: right; color: var(--muted); user-select: none; }
+.diff tr.delete td.old, .diff tr.replace td.old { background: var(--removed); }
+.diff tr.insert td.new, .diff tr.replace td.new { background: var(--added); }
+.diff tr.fold td { text-align: center; color: var(--muted); background: var(--bg); }
+
+/* Terminal colours in 'ansi' text (views.js renderAnsi): readable on light and dark themes */
+.ansi-1 { font-weight: 700; }
+.ansi-2 { opacity: 0.65; }
+.ansi-3 { font-style: italic; }
+.ansi-4 { text-decoration: underline; }
+.ansi-30, .ansi-90 { color: #6e7781; }
+.ansi-31, .ansi-91 { color: #e5534b; }
+.ansi-32, .ansi-92 { color: #3fb950; }
+.ansi-33, .ansi-93 { color: #d4a72c; }
+.ansi-34, .ansi-94 { color: #539bf5; }
+.ansi-35, .ansi-95 { color: #c678dd; }
+.ansi-36, .ansi-96 { color: #39c5cf; }
+.ansi-37, .ansi-97 { color: inherit; }
+
+/* File information: two columns, general on the left, the plugins' on the right; a spinner while it is gathered */
+.info-waiting { display: flex; align-items: center; justify-content: center; gap: 12px; height: 100%; color: var(--muted); }
+.spinner { width: 20px; height: 20px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.info { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: 8px 32px; padding: 20px 24px; align-content: start; }
+.info-column { min-width: 0; }
+.info-section { margin-bottom: 18px; }
+.info-section h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.info-section h3 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.info-rows { width: 100%; border-collapse: collapse; font-size: 13px; }
+.info-rows th { width: 11rem; padding: 3px 12px 3px 0; text-align: left; vertical-align: top; font-weight: 500; color: var(--muted); }
+.info-rows td { padding: 3px 0; overflow-wrap: anywhere; font-family: var(--code-font, var(--mono)); font-size: 12px; }
+.info-rows tr + tr th, .info-rows tr + tr td { border-top: 1px solid var(--line); }
+.info-text { margin: 6px 0 0; padding: 8px 10px; max-height: 24rem; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+.info-section details summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+
+/* Blame: commit and subject once per run of lines, then the line */
+.blame { width: 100%; border-collapse: collapse; font-family: var(--code-font, var(--mono)); font-size: var(--code-font-size, 13px); table-layout: fixed; }
+.blame td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; word-break: break-all; }
+.blame tr.first td { border-top: 1px solid var(--line); }
+.blame td.commit { width: 22em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.blame td.summary { width: 18em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.blame td.no { width: 4.5em; text-align: right; color: var(--muted); user-select: none; }
+
+/* Problems from plugins, in the editor: a wavy underline (message on hover) and a tinted line. */
+.problem-mark.problem-error { text-decoration: underline wavy var(--problem-error); text-decoration-skip-ink: none; }
+.problem-mark.problem-warning { text-decoration: underline wavy var(--problem-warning); text-decoration-skip-ink: none; }
+.problem-line-error { background: var(--problem-line-error); }
+.problem-line-warning { background: var(--problem-line-warning); }
+/* The modal (components/modal.js): every dialog. Buttons wrap rather than overflow. */
+.modal { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); padding: 18px 20px; max-width: none; }
+.modal::backdrop { background: rgb(0 0 0 / 35%); }
+/* A desktop page: dialogs are roomy; buttons wrap rather than overflow on a narrow window. */
+.modal-small { width: min(30rem, 92vw); }
+.modal-medium { width: min(44rem, 92vw); }
+.modal-large { width: min(60rem, 92vw); }
+/* Plugins page (Worktree → Plugins): the plugins as the main column, the log on the right; states in words. */
+.plugins-page { display: grid; grid-template-columns: 3fr minmax(16rem, 2fr); gap: 32px; padding: 24px; overflow: hidden; }
+.plugins-page section { display: flex; flex-direction: column; min-height: 0; }
+.plugins-log {
+  flex: 1; overflow: auto; margin: 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 4px; font: 12px/1.5 var(--mono); white-space: pre-wrap;
+}
+.plugins-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.plugins-entry { display: grid; grid-template-columns: auto 4.5em 1fr; column-gap: 10px; align-items: center; padding: 3px 0; font-size: 15px; }
+.plugins-off .plugins-name { color: var(--muted); }
+.plugins-state { font-family: var(--mono); font-size: 12px; }
+.plugins-name { justify-self: start; border: 0; background: none; padding: 0; text-align: left; font-size: inherit; cursor: pointer; }
+.plugins-name[aria-pressed="true"] { color: var(--accent); }
+.plugins-why { grid-column: 3; font-size: 12px; color: var(--muted); }
+.plugins-detail { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 8px; }
+.plugins-summary { margin: 0; font-size: 15px; }
+.plugins-more { margin: 0; font-size: 13px; color: var(--muted); }
+.plugins-sub { margin-top: 8px; }
+.plugins-back { align-self: flex-start; }
+/* A toggle (role=switch): the state in words beside a small track; the words carry it, the shape repeats it. */
+.switch { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; cursor: pointer; }
+.switch-track { position: relative; width: 30px; height: 16px; border-radius: 8px; background: var(--line); transition: background 0.15s; }
+.switch-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); transition: left 0.15s; }
+.switch[aria-checked="true"] .switch-track { background: var(--accent); }
+.switch[aria-checked="true"] .switch-thumb { left: 16px; }
+.switch-text { width: 2em; font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .switch-track, .switch-thumb { transition: none; } }
+.modal-title { margin-bottom: 8px; }
+.modal-message { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.modal-where { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.modal-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
+button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark-d); }
+
+@media (max-width: 800px) {
+  body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .side { height: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .main { height: auto; min-height: 55vh; }
+}
+
+.appearance-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
+/* LLM note */
+.note-quote {
+  max-height: 10rem; overflow: auto; margin: 0 0 8px; padding: 8px 10px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 4px; font: 12px/1.5 var(--mono); white-space: pre-wrap;
+}
+.note-quote[hidden] { display: none; }
+
+/* Worktree → Help: the editor's documents in the page's own type (views.js helpView). */
+.doc-page { flex-direction: column; overflow: auto; padding: 20px 32px 48px; }
+.doc-pivot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 16px; }
+.doc-pivot button { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); }
+.doc-pivot button.current { color: var(--fg); font-weight: 600; }
+.doc { max-width: 52rem; font-size: 14px; line-height: 1.55; }
+.doc h1 { font-size: 26px; margin: 0 0 12px; }
+.doc h2 { font-size: 18px; margin: 28px 0 8px; }
+.doc h3 { font-size: 15px; margin: 20px 0 6px; }
+.doc p, .doc ul, .doc ol { margin: 0 0 10px; }
+.doc a { color: var(--accent); text-decoration: none; }
+.doc a.outside { color: inherit; }
+.doc code { font-family: var(--code-font, var(--mono)); font-size: 0.92em; }
+.doc pre { padding: 8px 10px; overflow: auto; border: 1px solid var(--line); }
+.doc table { border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); }
+.doc hr { border: 0; border-top: 1px solid var(--line); }
+

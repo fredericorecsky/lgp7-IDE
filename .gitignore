@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.editor.pid
+editor.log
+.mcp-token
+settings.user.toml
+local.mk
+.venv/
+.venv-plugins/
+lgp7-ide-*.tar.gz
+.dist-staging/
+/note.txt

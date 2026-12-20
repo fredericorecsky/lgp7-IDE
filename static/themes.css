@@ -1,0 +1,41 @@
+/* The editor's own CodeMirror themes, beside the vendored ones (Worktree → Appearance). */
+
+/* Hacker: green on black, a phosphor terminal. */
+.cm-s-hacker.CodeMirror { background: #000; color: #33ff66; }
+.cm-s-hacker .CodeMirror-gutters { background: #000; border-right: 1px solid #0b3d1a; }
+.cm-s-hacker .CodeMirror-linenumber { color: #1f7a3d; }
+.cm-s-hacker .CodeMirror-cursor { border-left: 2px solid #33ff66; }
+.cm-s-hacker div.CodeMirror-selected, .cm-s-hacker.CodeMirror-focused div.CodeMirror-selected { background: rgba(51, 255, 102, 0.22); }
+.cm-s-hacker .CodeMirror-activeline-background { background: #031a0a; }
+.cm-s-hacker .cm-keyword { color: #00ff9c; font-weight: 700; }
+.cm-s-hacker .cm-def, .cm-s-hacker .cm-builtin { color: #9dff7a; }
+.cm-s-hacker .cm-string, .cm-s-hacker .cm-string-2 { color: #c6ff8f; }
+.cm-s-hacker .cm-number, .cm-s-hacker .cm-atom { color: #7cffcb; }
+.cm-s-hacker .cm-comment { color: #1f9a4a; font-style: italic; }
+.cm-s-hacker .cm-variable-2, .cm-s-hacker .cm-variable-3, .cm-s-hacker .cm-type { color: #5dffa8; }
+.cm-s-hacker .cm-property, .cm-s-hacker .cm-attribute, .cm-s-hacker .cm-qualifier { color: #8affc1; }
+.cm-s-hacker .cm-operator, .cm-s-hacker .cm-bracket, .cm-s-hacker .cm-meta { color: #2ee86b; }
+.cm-s-hacker .cm-tag, .cm-s-hacker .cm-header { color: #00ff9c; }
+.cm-s-hacker .cm-link { color: #7cffcb; text-decoration: underline; }
+.cm-s-hacker .cm-error { color: #000; background: #33ff66; }
+.cm-s-hacker .CodeMirror-matchingbracket { color: #000 !important; background: #33ff66; }
+
+/* Borland: the Turbo Pascal / Turbo C++ IDE, yellow on blue. */
+.cm-s-borland.CodeMirror { background: #0000a8; color: #ffff55; }
+.cm-s-borland .CodeMirror-gutters { background: #0000a8; border-right: 1px solid #5555ff; }
+.cm-s-borland .CodeMirror-linenumber { color: #55ffff; }
+.cm-s-borland .CodeMirror-cursor { border-left: 2px solid #ffff55; }
+.cm-s-borland div.CodeMirror-selected, .cm-s-borland.CodeMirror-focused div.CodeMirror-selected { background: #00a8a8; }
+.cm-s-borland .CodeMirror-activeline-background { background: #0000c0; }
+.cm-s-borland .cm-keyword { color: #ffffff; font-weight: 700; }
+.cm-s-borland .cm-def, .cm-s-borland .cm-builtin { color: #ffffff; }
+.cm-s-borland .cm-string, .cm-s-borland .cm-string-2 { color: #55ffff; }
+.cm-s-borland .cm-number, .cm-s-borland .cm-atom { color: #55ff55; }
+.cm-s-borland .cm-comment { color: #a8a8a8; }
+.cm-s-borland .cm-variable-2, .cm-s-borland .cm-variable-3, .cm-s-borland .cm-type { color: #ffff55; }
+.cm-s-borland .cm-property, .cm-s-borland .cm-attribute, .cm-s-borland .cm-qualifier { color: #ff55ff; }
+.cm-s-borland .cm-operator, .cm-s-borland .cm-bracket, .cm-s-borland .cm-meta { color: #ffffff; }
+.cm-s-borland .cm-tag, .cm-s-borland .cm-header { color: #ffffff; }
+.cm-s-borland .cm-link { color: #55ffff; text-decoration: underline; }
+.cm-s-borland .cm-error { color: #ffffff; background: #a80000; }
+.cm-s-borland .CodeMirror-matchingbracket { color: #000 !important; background: #55ffff; }

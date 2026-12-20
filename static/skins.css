@@ -1,0 +1,173 @@
+/* Skins: the page around the editor (<html data-skin>, Appearance -> Skin), and the matching editor themes below. */
+
+/* ---------- Ludicrous Good Phone 7 ---------- */
+/* Dark (black) by default, light (white) in light mode (<html data-mode>); the rules below read only these colours. */
+:root[data-skin="ludicrous"] {
+  --lgp-bg: #000; --lgp-fg: #fff; --lgp-dim: #555; --lgp-surface: #1f1f1f; --lgp-field: #fff; --lgp-field-fg: #000;
+  --bg: var(--lgp-bg); --panel: var(--lgp-bg); --fg: var(--lgp-fg); --muted: #a0a0a0; --line: #333; --accent: #1ba1e2;
+  --sans: "Selawik", "Segoe UI", "Helvetica Neue", sans-serif;
+  --panel-font: var(--sans); --panel-font-size: 15px;
+  --added: #12361f; --removed: #4a1414; --changed: #3a3210;
+  --problem-line-error: #4a1414; --problem-line-warning: #3a3210;
+  --dirty: #1ba1e2; --dirty-idle: #555; --dirty-error: #e51400;
+  color-scheme: dark;
+}
+html[data-skin="ludicrous"][data-mode="light"] {
+  --lgp-bg: #fff; --lgp-fg: #000; --lgp-dim: #aaa; --lgp-surface: #f2f2f2; --lgp-field: #e8e8e8; --lgp-field-fg: #000;
+  --muted: #6b6b6b; --line: #ddd;
+  --added: #d9f2de; --removed: #f9dcdc; --changed: #f7efcd;
+  --problem-line-error: #f9dcdc; --problem-line-warning: #f7efcd;
+  --dirty-idle: #bbb;
+  color-scheme: light;
+}
+html[data-skin="ludicrous"] body { background: var(--lgp-bg); color: var(--lgp-fg); font-weight: 300; }
+html[data-skin="ludicrous"] .label { font-size: 24px; font-weight: 200; text-transform: lowercase; letter-spacing: -0.5px; color: var(--lgp-fg); }
+html[data-skin="ludicrous"] .label .muted { font-size: 13px; font-weight: 300; letter-spacing: 0; color: var(--muted); }
+html[data-skin="ludicrous"] .title { color: var(--lgp-fg); border: 0; background: transparent; padding: 0; }
+html[data-skin="ludicrous"] .tabbar { background: var(--lgp-bg); border: 0; }
+html[data-skin="ludicrous"] .tab { background: transparent; color: var(--lgp-dim); font-size: 18px; font-weight: 200; text-transform: lowercase; border: 0; }
+html[data-skin="ludicrous"] .tab.active { color: var(--lgp-fg); }
+/* Outside dialogs a button is text: lowercase, no border, the page's colour; the accent only under the pointer.
+   Bordered buttons live in dialogs only, all alike; the accent fills one under the pointer, red a dangerous one. */
+html[data-skin="ludicrous"] button { background: transparent; color: var(--lgp-fg); border: 0; border-radius: 0; padding: 2px 0; text-transform: lowercase; font-weight: 300; }
+html[data-skin="ludicrous"] button.primary { background: transparent; border: 0; color: var(--lgp-fg); padding: 2px 0; filter: none; }
+html[data-skin="ludicrous"] button:hover { background: transparent; color: var(--accent); filter: none; }
+html[data-skin="ludicrous"] .modal button,
+html[data-skin="ludicrous"] .modal button.primary { background: transparent; border: 2px solid var(--lgp-fg); color: var(--lgp-fg); padding: 4px 18px; font-weight: 400; }
+html[data-skin="ludicrous"] .modal button:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+html[data-skin="ludicrous"] .modal button.danger:hover { background: #e51400; border-color: #e51400; color: #fff; }
+/* The action screen (no tab open): a vertical list of lowercase entries, the first in the accent colour. */
+html[data-skin="ludicrous"] .empty-main { align-items: flex-start; }
+html[data-skin="ludicrous"] .actions { flex-direction: column; align-items: flex-start; gap: 2px; }
+html[data-skin="ludicrous"] .actions button { font-size: 26px; font-weight: 200; letter-spacing: -0.3px; padding: 0; line-height: 1.35; }
+html[data-skin="ludicrous"] .actions button:hover { color: var(--accent); }
+html[data-skin="ludicrous"] .commit-box .row { justify-content: flex-start; flex-direction: row-reverse; }
+html[data-skin="ludicrous"] #commit { font-size: 20px; font-weight: 300; }
+html[data-skin="ludicrous"] .empty-main > p { font-size: 13px; }
+/* Drop-downs (the worktree picker, Appearance): the page's colours and font, a border like a dialog button. */
+html[data-skin="ludicrous"] select { background: var(--lgp-bg); color: var(--lgp-fg); border: 2px solid var(--lgp-fg); border-radius: 0; font-family: var(--sans); font-weight: 300; padding: 4px 6px; }
+html[data-skin="ludicrous"] select:hover { border-color: var(--accent); }
+/* The open list too, where the browser lets a page style it (customizable select); elsewhere it stays native. */
+html[data-skin="ludicrous"] select,
+html[data-skin="ludicrous"] select::picker(select) { appearance: base-select; }
+html[data-skin="ludicrous"] select::picker(select) { background: var(--lgp-surface); color: var(--lgp-fg); border: 2px solid var(--lgp-fg); border-radius: 0; padding: 4px 0; box-shadow: none; }
+html[data-skin="ludicrous"] option { background: transparent; color: var(--lgp-fg); padding: 5px 12px; font-family: var(--sans); font-weight: 300; }
+html[data-skin="ludicrous"] option:hover,
+html[data-skin="ludicrous"] option:focus-visible { background: var(--accent); color: #fff; outline: 0; }
+html[data-skin="ludicrous"] option:checked { color: var(--accent); }
+html[data-skin="ludicrous"] option:checked:hover { color: #fff; }
+html[data-skin="ludicrous"] option::checkmark { display: none; }
+html[data-skin="ludicrous"] .field,
+html[data-skin="ludicrous"] textarea { background: var(--lgp-field); color: var(--lgp-field-fg); border: 0; border-radius: 0; }
+html[data-skin="ludicrous"] .tree-item:hover { background: transparent; color: var(--accent); }
+html[data-skin="ludicrous"] .modal,
+html[data-skin="ludicrous"] .menu { background: var(--lgp-surface); color: var(--lgp-fg); border: 0; border-radius: 0; }
+html[data-skin="ludicrous"] .modal-title { font-size: 32px; font-weight: 200; text-transform: lowercase; }
+html[data-skin="ludicrous"] .worktree-info { border-left: 0; }
+html[data-skin="ludicrous"] .worktree-info h3 { font-size: 18px; font-weight: 200; letter-spacing: 0; text-transform: lowercase; color: var(--accent); }
+html[data-skin="ludicrous"] * { border-radius: 0 !important; }
+
+/* The editor themes to match (Appearance -> Editor theme): ludicrous (dark) and ludicrous-light. */
+.cm-s-ludicrous.CodeMirror { background: #000; color: #fff; }
+.cm-s-ludicrous .CodeMirror-gutters { background: #000; border: 0; }
+.cm-s-ludicrous .CodeMirror-linenumber { color: #555; }
+.cm-s-ludicrous .CodeMirror-cursor { border-left: 2px solid #1ba1e2; }
+.cm-s-ludicrous .CodeMirror-selected { background: #1ba1e2 !important; }
+.cm-s-ludicrous .cm-keyword { color: #1ba1e2; }
+.cm-s-ludicrous .cm-string { color: #8cbf26; }
+.cm-s-ludicrous .cm-comment { color: #666; }
+.cm-s-ludicrous .cm-number { color: #f09609; }
+.cm-s-ludicrous .cm-def { color: #ff0097; }
+
+.cm-s-ludicrous-light.CodeMirror { background: #fff; color: #000; }
+.cm-s-ludicrous-light .CodeMirror-gutters { background: #fff; border: 0; }
+.cm-s-ludicrous-light .CodeMirror-linenumber { color: #aaa; }
+.cm-s-ludicrous-light .CodeMirror-cursor { border-left: 2px solid #1ba1e2; }
+.cm-s-ludicrous-light .CodeMirror-selected { background: #bfe6f7 !important; }
+.cm-s-ludicrous-light .cm-keyword { color: #1080c0; }
+.cm-s-ludicrous-light .cm-string { color: #339933; }
+.cm-s-ludicrous-light .cm-comment { color: #8a8a8a; }
+.cm-s-ludicrous-light .cm-number { color: #c45f00; }
+.cm-s-ludicrous-light .cm-def { color: #d80073; }
+
+/* Appearance: one column of lowercase labels, the drop-downs lined up beside it. */
+html[data-skin="ludicrous"] .appearance-row { display: grid; grid-template-columns: 12rem 1fr; gap: 16px; }
+html[data-skin="ludicrous"] .appearance-row > span { text-transform: lowercase; color: var(--muted); }
+
+/* Plugins page: names in the action list's type; [ok] and [fail] in words, the same colour as the text. */
+html[data-skin="ludicrous"] .plugins-log { background: transparent; border: 0; padding: 0; color: var(--muted); }
+html[data-skin="ludicrous"] .plugins-entry { grid-template-columns: auto 3.2em 1fr; align-items: center; padding: 1px 0; }
+html[data-skin="ludicrous"] .plugins-state { font-family: var(--sans); font-size: 15px; font-weight: 400; }
+html[data-skin="ludicrous"] .plugins-name { font-size: 26px; font-weight: 200; letter-spacing: -0.3px; line-height: 1.3; text-transform: none; }
+html[data-skin="ludicrous"] .plugins-off .plugins-name { color: var(--lgp-dim); }
+html[data-skin="ludicrous"] .plugins-name[aria-pressed="true"] { color: var(--accent); }
+html[data-skin="ludicrous"] .plugins-why { font-size: 13px; }
+html[data-skin="ludicrous"] .plugins-detail .label { text-transform: none; }
+html[data-skin="ludicrous"] .plugins-summary { font-size: 20px; font-weight: 200; }
+html[data-skin="ludicrous"] .plugins-more { font-size: 14px; font-weight: 300; }
+html[data-skin="ludicrous"] .plugins-sub { font-size: 18px; color: var(--accent); }
+/* The toggle, Metro style: "on"/"off" in words, then a square track outlined in the text colour; on, the track
+   fills with the accent and a solid thumb sits at its end. */
+html[data-skin="ludicrous"] .switch { gap: 10px; flex-direction: row-reverse; padding: 0; }
+html[data-skin="ludicrous"] .switch-text { width: 1.8em; font-size: 15px; font-weight: 300; color: var(--lgp-fg); text-align: left; }
+html[data-skin="ludicrous"] .switch-track { width: 46px; height: 20px; border-radius: 0; background: transparent; border: 2px solid var(--lgp-fg); box-sizing: border-box; }
+html[data-skin="ludicrous"] .switch-thumb { top: -4px; left: -2px; width: 12px; height: 24px; border-radius: 0; background: var(--lgp-fg); }
+html[data-skin="ludicrous"] .switch[aria-checked="true"] .switch-track { background: var(--accent); background-clip: content-box; padding: 2px; }
+html[data-skin="ludicrous"] .switch[aria-checked="true"] .switch-thumb { left: 32px; }
+html[data-skin="ludicrous"] .switch:hover .switch-track { border-color: var(--accent); }
+
+/* A title's menu as a page (panorama-like): the name huge and thin, the items in the action list's type. */
+html[data-skin="ludicrous"] .menu-page { background: var(--lgp-bg); padding: 24px 40px; }
+html[data-skin="ludicrous"] .menu-page-title { font-size: 56px; font-weight: 200; letter-spacing: -1.5px; text-transform: lowercase; margin: 0 0 20px; color: var(--lgp-fg); }
+html[data-skin="ludicrous"] .menu-page-items .menu-item { font-size: 26px; font-weight: 200; letter-spacing: -0.3px; padding: 0; line-height: 1.35; background: transparent; text-transform: lowercase; }
+html[data-skin="ludicrous"] .menu-page-items .menu-item:hover,
+html[data-skin="ludicrous"] .menu-page-items .menu-item:focus-visible { color: var(--accent); background: transparent; }
+html[data-skin="ludicrous"] .menu-page-items .menu-item .check { color: var(--accent); width: 1.1em; }
+html[data-skin="ludicrous"] .menu-page-items hr { border: 0; margin: 10px 0; }
+/* A page of controls (Appearance). */
+html[data-skin="ludicrous"] .page .label { font-size: 56px; letter-spacing: -1.5px; margin-bottom: 20px; }
+
+/* Files view indicator: a pivot-like pair, the current one bright, the other dimmed. */
+html[data-skin="ludicrous"] .empty-main > .mode-pivot { font-size: 18px; font-weight: 200; gap: 18px; color: var(--lgp-dim); margin-bottom: 6px; }
+html[data-skin="ludicrous"] .mode-pivot .current { color: var(--lgp-fg); font-weight: 200; }
+/* Notification bar: the accent across the top, the source in bold, the message beside it, lowercase. */
+html[data-skin="ludicrous"] .toast { padding: 8px 40px; font-size: 15px; font-weight: 300; text-transform: lowercase; }
+html[data-skin="ludicrous"] .toast strong { font-weight: 600; }
+
+/* Help and the other documents: a pivot row of their names, thin headings, the page's colours. */
+html[data-skin="ludicrous"] .doc-page { padding: 16px 40px 48px; }
+html[data-skin="ludicrous"] .doc-pivot { gap: 4px 22px; margin-bottom: 12px; }
+html[data-skin="ludicrous"] .doc-pivot button { font-size: 22px; font-weight: 200; color: var(--lgp-dim); text-transform: lowercase; }
+html[data-skin="ludicrous"] .doc-pivot button.current { color: var(--lgp-fg); font-weight: 200; }
+html[data-skin="ludicrous"] .doc-pivot button:hover { color: var(--accent); }
+html[data-skin="ludicrous"] .doc { font-size: 15px; font-weight: 300; }
+html[data-skin="ludicrous"] .doc h1 { font-size: 48px; font-weight: 200; letter-spacing: -1.2px; text-transform: lowercase; }
+html[data-skin="ludicrous"] .doc h2 { font-size: 28px; font-weight: 200; letter-spacing: -0.4px; text-transform: lowercase; }
+html[data-skin="ludicrous"] .doc h3 { font-size: 19px; font-weight: 300; text-transform: lowercase; color: var(--accent); }
+html[data-skin="ludicrous"] .doc strong { font-weight: 600; }
+html[data-skin="ludicrous"] .doc pre { border: 0; padding: 0 0 0 14px; border-left: 2px solid var(--lgp-dim); }
+html[data-skin="ludicrous"] .doc th { font-weight: 400; color: var(--muted); }
+html[data-skin="ludicrous"] .doc th, html[data-skin="ludicrous"] .doc td { border-bottom-color: var(--line); }
+html[data-skin="ludicrous"] .menu-page-about { font-size: 20px; font-weight: 200; color: var(--muted); padding-top: 6px; }
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle { gap: 12px; align-items: center; }
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle .switch-text { font-size: 15px; width: 1.8em; }
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle .menu-toggle-label { font-size: 26px; font-weight: 200; }
+
+/* In a menu page the toggle reads like the plugins page's: "on", the track, then what it switches. */
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle { flex-direction: row; }
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle .switch-text { order: 0; }
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle .switch-track { order: 1; }
+html[data-skin="ludicrous"] .menu-page-items .menu-toggle .menu-toggle-label { order: 2; }
+
+/* A menu page's subtitle: what to press, quiet, under the huge name. */
+html[data-skin="ludicrous"] .menu-page-subtitle { margin: -14px 0 22px; font-size: 15px; font-weight: 300; color: var(--muted); }
+/* Choosing a folder (first run, change the root): the folders as a list in the interface's type, no box. */
+html[data-skin="ludicrous"] .folders { border: 0; padding: 0; height: 15rem; font-family: var(--sans); font-size: 20px; font-weight: 200; }
+html[data-skin="ludicrous"] .folders li { padding: 1px 0; }
+html[data-skin="ludicrous"] .folders .folder:hover,
+html[data-skin="ludicrous"] .folders .folder:focus-visible { background: transparent; color: var(--accent); }
+html[data-skin="ludicrous"] .folders .muted { font-size: 15px; }
+html[data-skin="ludicrous"] .modal .field { font-family: var(--sans); font-size: 15px; font-weight: 300; padding: 6px 8px; }
+html[data-skin="ludicrous"] .modal-message { font-size: 15px; font-weight: 300; line-height: 1.5; margin-bottom: 12px; }
+html[data-skin="ludicrous"] .modal-where { font-family: var(--sans); }
+

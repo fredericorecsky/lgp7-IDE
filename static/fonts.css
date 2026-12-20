@@ -1,0 +1,17 @@
+/* Vendored fonts (monospace, and Selawik for the interface) (static/vendor/fonts, latin subset, licences beside them), offered in Worktree → Appearance. */
+@font-face { font-family: "JetBrains Mono"; src: url("/static/vendor/fonts/jetbrains-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/static/vendor/fonts/jetbrains-mono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/vendor/fonts/ibm-plex-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "IBM Plex Mono"; src: url("/static/vendor/fonts/ibm-plex-mono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Source Code Pro"; src: url("/static/vendor/fonts/source-code-pro-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Source Code Pro"; src: url("/static/vendor/fonts/source-code-pro-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Ubuntu Mono"; src: url("/static/vendor/fonts/ubuntu-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Ubuntu Mono"; src: url("/static/vendor/fonts/ubuntu-mono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Cascadia Code"; src: url("/static/vendor/fonts/cascadia-code-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Cascadia Code"; src: url("/static/vendor/fonts/cascadia-code-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+/* Selawik: an open font with Segoe UI's metrics, for the interface (the Ludicrous skin). */
+@font-face { font-family: "Selawik"; src: url("/static/vendor/fonts/selawik-300.woff2") format("woff2"); font-weight: 300; font-display: swap; }
+@font-face { font-family: "Selawik"; src: url("/static/vendor/fonts/selawik-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Selawik"; src: url("/static/vendor/fonts/selawik-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+/* A terminal font: VT323 has one weight. */
+@font-face { font-family: "VT323"; src: url("/static/vendor/fonts/vt323-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
