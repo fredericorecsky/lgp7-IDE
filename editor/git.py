@@ -45,6 +45,25 @@ def branch(repo: Path) -> str:
         return 'HEAD'
 
 
+IDENT = re.compile(r'^(.*) <([^>]*)> \d+ [+-]\d{4}$')
+
+
+def identity(repo: Path) -> dict | None:
+    """The author and committer identities git would use for a commit here (config, then the environment);
+    None when none is set."""
+    try:
+        lines = [_run(repo, 'var', var).decode(errors='replace').strip() for var in ('GIT_AUTHOR_IDENT', 'GIT_COMMITTER_IDENT')]
+    except GitError:
+        return None
+    parsed = [IDENT.match(line) for line in lines]
+    if not all(parsed):
+        return None
+    return {
+        'author': {'name': parsed[0][1], 'email': parsed[0][2]},
+        'committer': {'name': parsed[1][1], 'email': parsed[1][2]},
+    }
+
+
 def _has_commits(repo: Path) -> bool:
     try:
         _run(repo, 'rev-parse', '--verify', '--quiet', 'HEAD')
@@ -140,20 +159,41 @@ def ignored(repo: Path, relatives: list[str]) -> set[str]:
     return {path.decode(errors='replace') for path in result.stdout.split(b'\0') if path}
 
 
-def linked_worktrees(repo: Path) -> list[Path]:
-    """The other worktrees of a repository (`git worktree add`), wherever they are; [] when there are none or git
-    cannot say. Missing (prunable) ones are left out."""
+def _worktree_blocks(repo: Path) -> list[list[str]]:
+    """The blocks of `git worktree list --porcelain` (one per worktree, the main one first); [] when git cannot say."""
     try:
         out = _run(repo, 'worktree', 'list', '--porcelain').decode(errors='replace')
     except (GitError, subprocess.TimeoutExpired):
         return []
+    return [block.splitlines() for block in out.strip().split('\n\n') if block.strip()]
+
+
+def _block_path(lines: list[str]) -> Path | None:
+    return next((Path(line[len('worktree '):]) for line in lines if line.startswith('worktree ')), None)
+
+
+def linked_worktrees(repo: Path) -> list[Path]:
+    """The other worktrees of a repository (`git worktree add`), wherever they are; [] when there are none or git
+    cannot say. Missing (prunable) ones are left out."""
     found = []
-    for block in out.strip().split('\n\n'):
-        lines = block.splitlines()
-        path = next((line[len('worktree '):] for line in lines if line.startswith('worktree ')), None)
+    for lines in _worktree_blocks(repo):
+        path = _block_path(lines)
         if path and not any(line.startswith('prunable') for line in lines):
-            found.append(Path(path))
+            found.append(path)
     return [path for path in found if path.resolve() != repo.resolve()]
+
+
+def worktree_place(repo: Path) -> dict | None:
+    """Where this checkout sits among its repository's worktrees: {'kind': 'main'} for the main worktree, or
+    {'kind': 'linked', 'main': path of the main worktree} for one made with `git worktree add`; None when git
+    cannot say."""
+    blocks = _worktree_blocks(repo)
+    main = _block_path(blocks[0]) if blocks else None
+    if main is None:
+        return None
+    if main.resolve() == repo.resolve():
+        return {'kind': 'main'}
+    return {'kind': 'linked', 'main': str(main)}
 
 
 def changes(repo: Path) -> list[dict]:

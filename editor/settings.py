@@ -130,6 +130,48 @@ def write_plugins_enabled(names: list[str], user: Path | None = None) -> None:
     user.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
+def _table_span(lines: list[str], table: str) -> tuple[int, int] | None:
+    """The [table] block in a settings file's lines: (header line, line before the next table header), or None."""
+    start = next((i for i, text in enumerate(lines) if text.strip() == f'[{table}]'), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].lstrip().startswith('[') and lines[i].strip().endswith(']') and '=' not in lines[i]), len(lines))
+    return start, end
+
+
+def write_table_key(table: str, key: str, value: str | None, user: Path | None = None) -> None:
+    """Set one key of a table in settings.user.toml; value is the rendered right-hand side (e.g. json.dumps('Alt+M')),
+    None removes the key. Quoted and unquoted existing keys are found; a list value spanning lines goes with its key.
+    Other keys and comments stay as they are; the table is appended at the end when missing."""
+    user = user or USER_SETTINGS_FILE
+    text = user.read_text(encoding='utf-8') if user.exists() else ''
+    lines = text.splitlines()
+    span = _table_span(lines, table)
+    if span is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([''] if lines else []) + [f'[{table}]']
+        if value is not None:
+            lines.append(f'{json.dumps(key)} = {value}')
+        user.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        return
+    start, end = span
+    wanted = (key, json.dumps(key))
+    key_line = next((i for i in range(start + 1, end) if lines[i].split('=')[0].strip() in wanted), None)
+    if value is None:
+        if key_line is not None:
+            last = key_line
+            if '[' in lines[key_line] and ']' not in lines[key_line].split('=', 1)[1]:
+                last = next((i for i in range(key_line + 1, end) if ']' in lines[i]), key_line)
+            del lines[key_line:last + 1]
+    elif key_line is None:
+        lines.insert(start + 1, f'{json.dumps(key)} = {value}')
+    else:
+        lines[key_line] = f'{json.dumps(key)} = {value}'
+    user.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
 def mcp_token() -> str:
     """The MCP token, made on first use. A client registers it once, so it outlives restarts."""
     if not MCP_TOKEN_FILE.exists():

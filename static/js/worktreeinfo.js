@@ -1,4 +1,5 @@
-// The information panel beside the actions, by mode. Change mode (the Changed view): the branch, its remote
+// The information panel beside the actions, by mode. Above everything, in both: the user details and, for a git
+// worktree, its place in the repository. Change mode (the Changed view): the branch, its remote
 // branch and how far it is, the pull request (from a plugin), what is changed, the last commits. Regular mode
 // (All files): the branch, the pull request in one line, and the last LLM notes. Only what is known
 // is shown.
@@ -51,7 +52,7 @@ function gitLines(info, changes) {
 function noteLines(notes, { add, edit }) {
   const parts = [element('h3', { text: 'LLM notes' })];
   if (!notes.length) {
-    const button = element('button', { type: 'button', class: 'small', text: 'Add a note' });
+    const button = element('button', { type: 'button', class: 'small add-note', text: 'Add a note' });
     button.addEventListener('click', add);
     parts.push(button);
     return parts;
@@ -71,6 +72,31 @@ function noteLines(notes, { add, edit }) {
   return parts;
 }
 
+// Git's identities for commits in this worktree: author and committer, name and email. Shown above everything.
+function userLines(info) {
+  const user = info.user;
+  if (!user) return [];
+  const rows = [
+    ['Name', user.author.name],
+    ['Email', user.author.email],
+    ['Committer name', user.committer.name],
+    ['Committer email', user.committer.email],
+  ];
+  return [
+    element('h3', { text: 'User details' }),
+    ...rows.map(([label, value]) => element('p', {}, element('span', { class: 'muted', text: `${label}: ` }), value)),
+  ];
+}
+
+// Where this checkout sits among the repository's worktrees: the main one, or a linked one and where the main is.
+function placeLines(info) {
+  if (info.kind === 'main') return [element('h3', { text: 'Worktree' }), element('p', { text: 'Main worktree of the repository' })];
+  if (info.kind === 'linked' && info.main_worktree) {
+    return [element('h3', { text: 'Worktree' }), element('p', {}, 'Linked worktree, main: ', element('code', { text: info.main_worktree }))];
+  }
+  return [];
+}
+
 // Regular mode: where the work is, in two lines.
 function branchLines(info) {
   const parts = [element('h3', { text: 'Branch' }), element('p', { text: info.branch })];
@@ -84,9 +110,13 @@ function branchLines(info) {
 
 // mode: 'changed' (change mode) or 'all' (regular mode). handlers: add() a note on the worktree, edit(note).
 export function renderWorktreeInfo(panel, { info, notes, changes, mode }, handlers) {
-  const parts = mode === 'changed'
-    ? (info.branch ? gitLines(info, changes) : [])
-    : [...(info.branch ? branchLines(info) : []), ...noteLines(notes, handlers)];
+  const parts = [
+    ...userLines(info),
+    ...placeLines(info),
+    ...(mode === 'changed'
+      ? (info.branch ? gitLines(info, changes) : [])
+      : [...(info.branch ? branchLines(info) : []), ...noteLines(notes, handlers)]),
+  ];
   panel.replaceChildren(...parts);
   panel.hidden = parts.length === 0;
 }

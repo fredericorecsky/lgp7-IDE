@@ -38,6 +38,9 @@ class McpTest(unittest.TestCase):
 
     def test_initialize_and_notifications(self):
         answer = call(self.ctx, 'initialize', {'protocolVersion': '2025-03-26'})
+        instructions = answer['result']['instructions']
+        self.assertIn('list_notes', instructions)
+        self.assertIn('clear_notes', instructions)
         self.assertEqual(answer['result']['protocolVersion'], '2025-03-26')
         self.assertIsNone(mcp.handle(self.ctx, {'jsonrpc': '2.0', 'method': 'notifications/initialized'}))
         self.assertEqual(call(self.ctx, 'nope')['error']['code'], -32601)
@@ -96,6 +99,8 @@ class McpTest(unittest.TestCase):
     def test_worktree_info(self):
         info = json.loads(tool(self.ctx, 'worktree_info', worktree='main')[1])
         self.assertEqual((info['worktree'], info['upstream'], info['pull_request'], info['commits']), ('main', None, None, []))
+        self.assertIn('user', info)  # author/committer name+email, from the test process's git config
+        self.assertEqual((info['kind'], info['main_worktree']), ('main', None))  # the fixture repo is its own main worktree
 
     def test_notes_on_the_worktree_edited_and_deleted_tell_the_ui(self):
         note_id = api.put_note(self.ctx, {}, {'worktree': 'main', 'path': '', 'from_line': None, 'to_line': None, 'quote': None, 'text': 'look'})['id']

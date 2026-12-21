@@ -2,12 +2,14 @@
 // A file tab reloads what changed on disk, shows the plugins' problems (underline and gutter mark), and shows why
 // plugins refused a save; Markdown cycles its layout (split, preview only, file only).
 
-import { ApiError, createFile, fileProblems, getDoc, markdownPreviewUrl, rawUrl, readFile, saveFile, sendChanged } from './api.js';
+import { ApiError, createFile, fileInformation, fileProblems, fileTable, getDoc, markdownPreviewUrl, rawUrl, readFile, saveFile, sendChanged } from './api.js';
 import { ask } from './components/modal.js';
 import { clear, element } from './dom.js';
+import { addonOptions, registerEditor } from './addons.js';
 import { currentTheme, register } from './appearance.js';
 import { askPath } from './pathpicker.js';
 import { isMarkdown, modeFor } from './modes.js';
+import { notePlace } from './note.js';
 
 // Pauses in typing: the frame turns gray after IDLE_MS, the unsaved text goes to the plugins (the file.changed
 // event) after CHECK_MS; once they are done the frame is blue again, or red on an error.
@@ -94,8 +96,10 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
     lineNumbers: true,
     lineSeparator: file.newline,
     indentUnit: 4,
+    ...addonOptions(),
   });
   register(editor);
+  registerEditor(editor);
   let version = file.version;
   let clean = editor.changeGeneration();
   // The disk version the user chose to keep their changes over: not asked about again.
@@ -312,8 +316,10 @@ export function newFileView(worktree, folder, onDirty) {
     theme: currentTheme(),
     lineNumbers: true,
     indentUnit: 4,
+    ...addonOptions(),
   });
   register(editor);
+  registerEditor(editor);
   editor.on('change', () => onDirty(editor.getValue() !== ''));
 
   return {
@@ -490,7 +496,7 @@ export function infoView({ general, plugins, problems }) {
     return text ? { from_line: null, to_line: null, text } : null;
   }
 
-  return { ...staticView(pane), selection };
+  return { ...staticView(pane), selection, noteOn: () => 'info' };
 }
 
 // While a file's information is gathered: a spinner and a line saying so.
@@ -554,7 +560,7 @@ export function withInfo(inner, loadInfo) {
 // top moves between them; links to another of them open it here, #anchors scroll. The HTML is the server's
 // rendering of documents shipped with the editor, raw HTML left out.
 export function helpView() {
-  const pivot = element('nav', { class: 'doc-pivot', 'aria-label': 'Documents' });
+  const pivot = element('nav', { class: 'pivot', 'aria-label': 'Documents' });
   const body = element('article', { class: 'doc' });
   const pane = element('div', { class: 'pane doc-page' }, pivot, body);
   let docs = [];
@@ -609,45 +615,145 @@ export function renderedView(worktree, path, type) {
   return staticView(pane);
 }
 
-// Worktree → Plugins, as a page: every plugin on the left with a toggle, an enabled one marked [ok] or [fail]; on the
-// right the log, or the picked plugin's description (its docstring) and its own log lines. load() answers
-// {plugins, log} and runs again each time the tab shows; toggle(name, on) answers the same after the change.
+// A tab with several views, cycled by a click on the active tab: `order` names them, `labels` what the tab's header
+// says for each, load(name) makes (or refetches) a view, keep(name) whether a made view is kept as it is (the
+// editor keeps its unsaved changes; the others are fetched again each time they show). What the shown view
+// answers (dirty, save, selection, plugin actions) is what the tab answers.
+export async function cycledViews(path, order, labels, load, keep = () => false) {
+  const made = {};
+  let showing = order[0];
+  const view = element('div', { class: 'view' });
+
+  async function show(name) {
+    const fresh = keep(name) && made[name] ? made[name] : await load(name);
+    if (made[name] && made[name] !== fresh) made[name].element.replaceWith(fresh.element);
+    else if (!made[name]) view.append(fresh.element);
+    made[name] = fresh;
+    showing = name;
+    for (const other of order) if (made[other]) made[other].element.hidden = other !== name;
+    fresh.onShow();
+  }
+
+  await show(order[0]);
+
+  async function cycle() {
+    const next = order[(order.indexOf(showing) + 1) % order.length];
+    try {
+      await show(next);
+    } catch {
+      // The view cannot be made (the file is gone): stay on what is shown.
+    }
+    return labels[showing];
+  }
+
+  const current = () => made[showing];
+  return {
+    element: view,
+    path,
+    cycle,
+    ownInfo: true,  // the cycle already includes an info view: do not wrap this tab in another one
+    onShow: () => current().onShow(),
+    isDirty: () => current().isDirty?.() ?? false,
+    save: async () => current().save?.() ?? true,
+    selection: () => current().selection?.() ?? null,
+    noteOn: () => current().noteOn?.() ?? 'file',
+    applyText: (text) => current().applyText?.(text),
+    text: () => current().text?.() ?? '',
+    reload: async () => current().reload?.(),
+    refreshProblems: async () => current().refreshProblems?.(),
+    checked: async () => current().checked?.(),
+  };
+}
+
+// An svg tab: preview (the rendered image) → info → source (the editor, kept with its unsaved changes) → preview.
+export function svgView(path, loadPreview, loadInfo, loadSource) {
+  const loaders = { preview: loadPreview, info: loadInfo, source: loadSource };
+  return cycledViews(path, ['preview', 'info', 'source'], { preview: '', info: 'info', source: 'file' },
+    (name) => loaders[name](), (name) => name === 'source');
+}
+
+// The data view of a tabled file (parquet): the columns as headers (their types on hover), a row number first,
+// null cells muted, and a caption saying how many rows of the total these are.
+export function dataTableView({ columns, rows, total, note }) {
+  const table = element('table', { class: 'data-table' },
+    element('colgroup', {}, element('col', { class: 'no' }), ...columns.map(() => element('col', {}))),
+    element('thead', {}, element('tr', {}, element('th', { class: 'no', text: '#' }),
+      ...columns.map((column) => element('th', { text: column.name, title: column.type })))),
+    element('tbody', {}, ...rows.map((row, index) => element('tr', {},
+      element('td', { class: 'no', text: String(index + 1) }),
+      ...row.map((value) => element('td', { class: value === null ? 'null' : '', text: value === null ? 'null' : String(value) }))))));
+  const caption = element('p', { class: 'muted data-caption', text: `First ${rows.length} of ${total.toLocaleString()} rows${note ? ` — ${note}` : ''}` });
+  return staticView(element('div', { class: 'pane data-pane' }, caption, table));
+}
+
+// A binary file a plugin tables (parquet): info → data → info. The data view is the plugin's first rows; when they
+// cannot be read, a notice says why.
+export function dataFileView(worktree, path) {
+  return cycledViews(path, ['info', 'data'], { info: 'info', data: 'data' }, async (name) => {
+    if (name === 'info') return infoView(await fileInformation(worktree, path));
+    try {
+      return dataTableView(await fileTable(worktree, path, 200));
+    } catch (error) {
+      return noticeView(`Could not read the rows: ${error.message}`);
+    }
+  });
+}
+
+// Worktree → Plugins, as a page like the others: the title, then a pivot (plugins, log) as in Help. The plugins
+// tab is a menu page's shape (as Worktree's own menu): the plugins as a list on the left — each a small toggle, its
+// name, and [ok]/[fail] in words when on — and on the right what the hovered or focused plugin does (its
+// docstring); a click pins one, and its own log lines appear under its description. The log tab shows the whole
+// log. load() answers {plugins, log} and runs again each time the page shows; toggle(name, on) answers the same
+// after the change.
 export function pluginsView(load, toggle) {
-  const list = element('ul', { class: 'plugins-list' });
-  const detail = element('div', { class: 'plugins-detail' });
-  const page = element('div', { class: 'pane plugins-page' },
-    element('section', { class: 'plugins-main' }, element('h2', { class: 'label', text: 'Plugins' }), list),
-    element('section', { class: 'plugins-log-column' }, detail));
+  const list = element('div', { class: 'menu-page-items plugins-list', role: 'menu', 'aria-label': 'Plugins' });
+  const about = element('div', { class: 'menu-page-about plugins-about', 'aria-live': 'polite' });
+  const pluginsTab = element('div', { class: 'plugins-tab' }, element('div', { class: 'menu-page-body' }, list, about));
+  const logPre = element('pre', { class: 'plugins-log', 'aria-label': 'Plugins log' });
+  const logTab = element('div', { class: 'plugins-log-tab' }, logPre);
+  const pivot = element('nav', { class: 'pivot', 'aria-label': 'Plugins page' });
+  const pluginsButton = element('button', { type: 'button', class: 'current', text: 'plugins', 'aria-current': 'page' });
+  const logButton = element('button', { type: 'button', text: 'log', 'aria-current': 'false' });
+  pivot.append(pluginsButton, logButton);
+  logTab.hidden = true;
+  const page = element('div', { class: 'pane page plugins-page' }, element('h2', { class: 'label', text: 'Plugins' }), pivot, pluginsTab, logTab);
   let answer = { plugins: [], log: [] };
   let picked = null;
+
+  function showTab(which) {
+    for (const [name, button, pane] of [['plugins', pluginsButton, pluginsTab], ['log', logButton, logTab]]) {
+      const on = name === which;
+      button.classList.toggle('current', on);
+      button.setAttribute('aria-current', on ? 'page' : 'false');
+      pane.hidden = !on;
+    }
+  }
+  pluginsButton.addEventListener('click', () => showTab('plugins'));
+  logButton.addEventListener('click', () => showTab('log'));
 
   function logText(lines) {
     return lines.map(({ at, plugin, message }) => `${at}  ${plugin}  ${message}`).join('\n') || 'Nothing logged yet.';
   }
 
-  function showDetail() {
-    clear(detail);
-    const plugin = answer.plugins.find(({ name }) => name === picked);
-    if (!plugin) {
-      const log = element('pre', { class: 'plugins-log', 'aria-label': 'Plugins log', text: logText(answer.log) });
-      detail.append(element('h2', { class: 'label', text: 'Log' }), log);
-      log.scrollTop = log.scrollHeight;
-      return;
-    }
-    const back = element('button', { type: 'button', class: 'plugins-back', text: 'All plugins’ log' });
-    back.addEventListener('click', () => {
-      picked = null;
-      showDetail();
-    });
+  // The side pane: the plugin's description (its docstring), and when it is the picked one, its own log lines.
+  function describe(plugin) {
+    clear(about);
     const [summary, ...rest] = (plugin.description || 'No description.').split(/\n\s*\n/);
-    detail.append(
-      element('h2', { class: 'label', text: plugin.name }),
+    about.append(
       element('p', { class: 'plugins-summary', text: summary.replace(/\s*\n\s*/g, ' ') }),
       ...rest.map((paragraph) => element('p', { class: 'plugins-more', text: paragraph.replace(/\s*\n\s*/g, ' ') })),
-      element('h3', { class: 'label plugins-sub', text: 'Log' }),
-      element('pre', { class: 'plugins-log', text: logText(answer.log.filter((line) => line.plugin === plugin.name)) }),
-      back,
     );
+    if (picked === plugin.name) {
+      about.append(
+        element('h3', { class: 'label plugins-sub', text: 'Log' }),
+        element('pre', { class: 'plugins-log', text: logText(answer.log.filter((line) => line.plugin === plugin.name)) }),
+      );
+    }
+  }
+
+  function renderLog() {
+    logPre.textContent = logText(answer.log);
+    logPre.scrollTop = logPre.scrollHeight;
   }
 
   // A toggle in words and shape: the state is said ("on" / "off"), the switch only repeats it.
@@ -674,19 +780,24 @@ export function pluginsView(load, toggle) {
     for (const plugin of answer.plugins) {
       // Off is said by the toggle; an enabled plugin says whether it works.
       const state = !plugin.enabled ? '' : plugin.status === 'ok' ? '[ok]' : '[fail]';
-      const name = element('button', { type: 'button', class: 'plugins-name', text: plugin.name, 'aria-pressed': String(plugin.name === picked) });
+      const name = element('button', { type: 'button', class: 'menu-item plugins-name', text: plugin.name, 'aria-pressed': String(plugin.name === picked) });
+      name.addEventListener('mouseenter', () => describe(plugin));
+      name.addEventListener('focus', () => describe(plugin));
       name.addEventListener('click', () => {
         picked = plugin.name === picked ? null : plugin.name;
-        render();
+        for (const other of list.querySelectorAll('.plugins-name')) other.setAttribute('aria-pressed', String(picked !== null && other.textContent === picked));
+        describe(plugin);
       });
-      list.append(element('li', { class: `plugins-entry ${plugin.enabled ? '' : 'plugins-off'}` },
+      list.append(element('div', { class: `plugins-entry ${plugin.enabled ? '' : 'plugins-off'}` },
         switchFor(plugin),
-        element('span', { class: 'plugins-state', text: state }),
         name,
+        element('span', { class: 'plugins-state', text: state }),
         !plugin.enabled || (plugin.status === 'ok' && !plugin.message) ? '' : element('span', { class: 'plugins-why', text: plugin.message ? `${plugin.status}: ${plugin.message}` : plugin.status })));
     }
-    if (!answer.plugins.length) list.append(element('li', { class: 'muted', text: 'No plugins found.' }));
-    showDetail();
+    if (!answer.plugins.length) list.append(element('p', { class: 'muted', text: 'No plugins found.' }));
+    renderLog();
+    const shown = answer.plugins.find(({ name }) => name === picked) ?? answer.plugins[0];
+    if (shown) describe(shown);
   }
 
   async function show() {
@@ -694,7 +805,9 @@ export function pluginsView(load, toggle) {
       answer = await load();
     } catch (error) {
       clear(list);
-      list.append(element('li', { class: 'muted', text: `Could not ask the plugins: ${error.message}` }));
+      list.append(element('p', { class: 'muted', text: `Could not ask the plugins: ${error.message}` }));
+      clear(about);
+      logPre.textContent = '';
       return;
     }
     render();
@@ -706,6 +819,34 @@ export function pluginsView(load, toggle) {
 // A page of controls in a tab (Appearance): a title and its rows, nothing to save.
 export function pageView(title, rows) {
   return staticView(element('div', { class: 'pane page' }, element('h2', { class: 'label', text: title }), ...rows));
+}
+
+// Worktree → Notes: every LLM note on the worktree, oldest first; a click on one edits or deletes it, the button
+// leaves a new one on the worktree. Reloaded each time the page shows.
+export function notesView(load, add, edit) {
+  const list = element('ul', { class: 'notes-list' });
+  const addButton = element('button', { type: 'button', class: 'small add-note', text: 'Add a note' });
+  const page = element('div', { class: 'pane page' }, element('h2', { class: 'label', text: 'Notes' }), addButton, list);
+  async function show() {
+    let notes = [];
+    try {
+      ({ notes } = await load());
+    } catch {
+      notes = [];
+    }
+    clear(list);
+    if (!notes.length) list.append(element('li', { class: 'muted', text: 'No notes yet.' }));
+    for (const note of notes) {
+      const item = element('button', { type: 'button', class: 'note-item', title: 'Edit or delete' },
+        element('span', { class: 'note-place', text: notePlace(note) }),
+        element('span', { class: 'note-text', text: note.text }));
+      item.addEventListener('click', async () => { if (await edit(note)) await show(); });
+      list.append(element('li', {}, item));
+    }
+  }
+  addButton.addEventListener('click', async () => { if (await add()) await show(); });
+  show();
+  return { ...staticView(page), onShow: show };
 }
 
 export function noticeView(text) {

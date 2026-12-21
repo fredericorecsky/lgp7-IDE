@@ -56,7 +56,10 @@ port = 8765                    # pick another if something already uses it
 make run                  # starts the editor in the background and opens it in the browser
 ```
 
-What opens: the default browser at `http://127.0.0.1:8765` (the port from the settings). The first time, a
+What opens: with Chromium or Chrome installed, the editor as one window of its own (`--app`), running on a
+dedicated browser profile (`--user-data-dir` under the OS's data home, e.g. `~/.local/share/lgp7-ide`): no cookies,
+storage or extensions shared with your main browser, nothing of the profile in the repo. Without one, a tab in the
+default browser. Either way the URL is `http://127.0.0.1:8765` (the port from the settings). The first time, a
 **Welcome** dialog says no settings were found and asks for the folder of your git checkouts (step 2); after that,
 the editor opens on its worktrees: the worktree picker and file tree on the left, the action screen on the right.
 `NO_BROWSER=1 make run` starts it without opening the browser. Then:

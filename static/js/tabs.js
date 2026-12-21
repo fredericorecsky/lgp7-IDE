@@ -4,6 +4,8 @@
 // closes it without asking about unsaved changes.
 // A tab may add cycle(): run when its header is clicked while active, answering (or resolving to) the new kind label.
 // A tab may add reload(): app.js runs it when the page gets the focus back.
+// A tab may add onClose(): run whenever the tab closes, by its × or by switching worktree (a terminal tab only
+// detaches there; its shell is killed from the Terminals page).
 // onClosedByUser runs after a close button closed its tab (not when switching worktree closes them all).
 
 import { ask } from './components/modal.js';
@@ -72,6 +74,7 @@ export function createTabs(bar, views, empty, { onChange, onClosedByUser }) {
     tab.header.remove();
     tab.element.remove();
     tabs.delete(id);
+    tab.onClose?.();  // a tab may release what its view holds (a terminal tab just detaches)
     if (activeId === id) {
       const next = [...tabs.keys()].pop();
       if (next) activate(next);

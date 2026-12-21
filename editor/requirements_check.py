@@ -22,7 +22,7 @@ MIN_PYTHON = (3, 11)
 # venv (a package in the plugins' venv), daemon (docker running), login (gh logged in), network.
 NEEDS = {
     'python_syntax': [], 'json_files': [], 'xml_files': [], 'csv_files': [], 'makefile': [], 'web': [],
-    'images': [], 'archives': [], 'numpy_files': [], 'parquet': [], 'terraform_plan': [],
+    'images': [], 'archives': [], 'numpy_files': [], 'parquet': [], 'terraform_plan': [], 'android': [],
     'pdf': [('tool', 'pdfinfo')],
     'certificates': [('tool', 'openssl')],
     'ssh_keys': [('tool', 'ssh-keygen'), ('tool', 'gpg')],
@@ -34,9 +34,16 @@ NEEDS = {
     'yaml_lint': [('venv', 'yamllint')],
     'dependencies': [('network', 'pypi.org')],
     'github': [('tool', 'gh'), ('login', 'gh')],
+    'golang': [('tool', 'gofmt')],
+    'c_cpp': [('tool', 'gcc')],
+    'lua': [('tool', 'luac')],
+    'helm': [('tool', 'helm')],
+    'k8s_yaml': [('tool', 'kubectl')],
+    'kotlin': [('tool', 'kotlinc')],
 }
 # Optional needs: a plugin works without them, with less (said in its Info view).
-OPTIONAL = {('pdf', 'pdfinfo'), ('dockerfile', 'docker'), ('ssh_keys', 'gpg')}
+OPTIONAL = {('pdf', 'pdfinfo'), ('dockerfile', 'docker'), ('ssh_keys', 'gpg'),
+            ('golang', 'gofmt'), ('c_cpp', 'gcc'), ('lua', 'luac'), ('helm', 'helm'), ('k8s_yaml', 'kubectl'), ('kotlin', 'kotlinc')}
 FIX = {
     'pdfinfo': 'install poppler (brew install poppler; apt install poppler-utils)',
     'openssl': 'install OpenSSL 3 or later (brew install openssl; apt install openssl)',
@@ -47,6 +54,12 @@ FIX = {
     'gh': 'install the GitHub CLI (cli.github.com), then gh auth login',
     'uv': 'install uv (docs.astral.sh/uv)',
     'git': 'install git',
+    'gofmt': 'install Go (go.dev/dl; gofmt ships with it)',
+    'gcc': 'install a C compiler (apt install gcc; brew install gcc)',
+    'luac': 'install Lua (apt install lua5.4; brew install lua; luac ships with it)',
+    'helm': 'install Helm (helm.sh/docs/intro/install)',
+    'kubectl': 'install kubectl (kubernetes.io/docs/tasks/tools)',
+    'kotlinc': 'install the Kotlin compiler (kotlinlang.org/docs/command-line.html)',
 }
 
 
@@ -151,7 +164,9 @@ def _need(kind, name, plugins_venv, cache):
         return cache[key]
     if kind == 'tool':
         argv = {'ssh-keygen': ['ssh', '-V'], 'gpg': ['gpg', '--version'], 'pdfinfo': ['pdfinfo', '-v'], 'openssl': ['openssl', 'version'],
-                'terraform': ['terraform', 'version'], 'docker': ['docker', '--version'], 'gh': ['gh', '--version']}[name]
+                'terraform': ['terraform', 'version'], 'docker': ['docker', '--version'], 'gh': ['gh', '--version'],
+                'gofmt': ['gofmt', '-h'], 'gcc': ['gcc', '--version'], 'luac': ['luac', '-v'],
+                'helm': ['helm', 'version'], 'kubectl': ['kubectl', 'version', '--client'], 'kotlinc': ['kotlinc', '-version']}[name]
         found = _version(argv) if shutil.which(name) else None
         if name == 'openssl' and found and found.startswith('LibreSSL'):
             answer = (True, f'{found} (OpenSSL 3+ reads more curves, e.g. brainpool)')

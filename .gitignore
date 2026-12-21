@@ -4,6 +4,7 @@ __pycache__/
 editor.log
 .mcp-token
 settings.user.toml
+lgp7-ide.db
 local.mk
 .venv/
 .venv-plugins/

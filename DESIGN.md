@@ -70,6 +70,46 @@ needed, nothing that asks for attention unless something needs an answer.
   for the worktree (new file, new folder, delete, stage, the commit box) beside an information panel
   (branch, remote, pull request, recent commits, notes).
 
+## Screens, and their names
+
+One window, two columns; everything else stacks on the right column. These are the names the markup, the CSS and
+the documents use, so a note or a report can point at them.
+
+| Name | Class / id | What it is |
+|---|---|---|
+| side panel | `.side` | the left column |
+| worktree picker | `#worktree` | the drop-down naming the current worktree |
+| file tree | `#tree` | the worktree's files, *all files* or *changed only* |
+| main | `.main` | the right column: tab bar and views |
+| tab bar, tab | `#tabs`, `.tab` | open files, diffs, new files, terminals; a click on the active tab cycles its views (file → info; svg: preview → info → file; tabled binary: info → data; diff → edit → blame; Markdown: split → preview → file → info; terminal → info) |
+| view | `.view` | what a tab shows: editor, diff, blame, preview, info, a rendered file, a data table (`.data-table`), or a terminal (`.term-host` with xterm.js) |
+| action screen | `#empty` | the right column with no tab open: the files-view pivot, the actions (file operations first, Terminal last), the commit box, the worktree info panel |
+| menu page | `.menu-page` | a section title's menu, as a page over the right column |
+| app page | `.app-page` | Plugins, Appearance, Code editor, Shortcuts, Notes, Help — a page over the action screen, above the menu that opened it |
+| dialog | `.modal` | a question that needs an answer before anything happens |
+| selection menu | `.menu` | the right-click menu, small, beside the pointer |
+| toast | `.toast` | the notification bar across the top |
+
+The stack, bottom first: **action screen ← menu page ← app page**. An app page opened from a menu keeps the menu
+underneath: its back button (←), a click outside, or Escape closes the page back to the menu. The menu page itself
+has a back button (←) and closes on Escape — a click outside it leaves it open (opening a file from the tree still
+closes it). The action screen's own
+pieces: the **files-view pivot** (`#mode-pivot`), the **actions** list (`.actions`), the **commit box**
+(`#commit-box`), and the **worktree info** panel (`#worktree-info`).
+
+An app page's inside, by page: **Help** is a pivot (`.pivot` of the documents' names) over the document itself
+(`.doc`); **Plugins** is a pivot (`.pivot`: plugins, log) over the plugin list (`.plugins-list`, the picked plugin's
+description and own log under it in `.plugins-detail`) or the whole log (`pre.plugins-log`); **Appearance** and
+**Code editor** are rows (`.appearance-row`, the addon rows adding `.addon-row`); **Shortcuts** is rows too
+(`.appearance-row` with a text field `.shortcut-field`; a worktree shortcut a `.shortcut-pair` of two fields and a
+remove button, plus an add row); **Notes** is the notes list
+(`.notes-list` of `.note-item`, each with its place (`.note-place`) and text (`.note-text`)) under an add button.
+
+Controls keep a small vocabulary too: a **button** is outlined inside dialogs and plain text outside them in the
+LGP7 skin (the action list, the commit command, menu titles); a **switch** is a menu toggle; a **drop-down** is a
+`select` (the worktree picker, the Appearance rows); a **field** is an input or textarea; a **list** is a menu's
+items or the action list.
+
 ## Flows
 
 **First run.** Without a user settings file, the page opens a welcome dialog that asks for the folder holding the
@@ -90,12 +130,18 @@ button asks what to do with the file: close, stage, commit it alone, stash or re
 their problems appear as underlines. An error turns the frame red, and a save with an error is refused, with the
 cursor placed on the first problem.
 
-**Check the plugins.** *Worktree → Plugins* opens the plugins page in a tab, not a dialog. On the left, every
-plugin with a toggle and, when on, `[ok]` or `[fail]` in words, never by colour alone. On the right, their log, or
-a picked plugin's description and its own log lines. A toggle says its state in words ("on", "off") beside a
-square track that fills with the accent when on.
+**Check the plugins.** *Worktree → Plugins* opens the plugins app page over the action screen — not a dialog, not
+a tab: the title **Plugins**, then a pivot with **plugins** and **log**, as in Help. The plugins tab is shaped like a
+menu page (as *Worktree's* own menu): the plugins as a compact list on the left — small toggle, name, and `[ok]` or
+`[fail]` in words when on — and on the right what the hovered or focused entry does; a click pins one, and its own
+log lines appear under its description. The log tab shows the whole log.
 
-**Change the look.** *Worktree → Appearance* is a page in a tab too: one row per choice, applied at once.
+**Run a shell.** The action screen's **Terminal** attaches the worktree's terminal tab (xterm.js over a stdlib PTY):
+one per worktree — opening it anywhere attaches to the running one, started if it is not. Closing the tab only
+detaches; the shell survives tab closes, worktree switches and reloads. ``Ctrl+` `` attaches it from anywhere. A
+click on the active terminal tab cycles to its `info` view (id, pid, folder, size, environment, machine).
+
+**Change the look.** *Worktree → Appearance* is an app page too: one row per choice, applied at once.
 
 **Read the documents.** *Worktree → Help* shows the help and the other documents (quickstart, plugins, design,
 guidelines) in the interface's own type and colours, not as a rendered file: a pivot row of their names on top,

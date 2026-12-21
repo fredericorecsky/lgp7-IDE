@@ -23,9 +23,13 @@ writes) and returns what to send:
     PUT  /api/stage-all?w=               -> {}                                      (git add --all: new files too)
     PUT  /api/revert?w=&path=            -> {reverted: path}                        (the file back to HEAD; changes lost)
     PUT  /api/stash?w=&path=             -> {stashed: path, message}                (git stash push of that one file)
-    GET  /api/worktree?w=                -> {worktree, branch, upstream: {name, ahead, behind} | null,
+    GET  /api/worktree?w=                -> {worktree, kind: 'main' | 'linked' | 'folder',
+                                            main_worktree: the main worktree's name (or path when outside the
+                                            root) | null (linked worktrees only),
+                                            branch, upstream: {name, ahead, behind} | null,
                                             commits: [{hash, subject, when}], pull_request: {source, number,
-                                            title, state, url, draft, base, head, review, checks} | null}
+                                            title, state, url, draft, base, head, review, checks} | null,
+                                            user: {author: {name, email}, committer: {name, email}} | null}
     PUT  /api/commit?w=  {message, only} -> {commit: short hash}                    (what is staged, hooks run; only:
                                             [paths] commits just those, leaving the rest staged)
     PUT  /api/view  {worktree, tabs, active, selection, unsaved} -> {}            (the UI publishes what it shows)
@@ -58,12 +62,27 @@ writes) and returns what to send:
                                             settings.user.toml with roots = [root] and searches it)
     PUT  /api/root  {root}               -> {worktrees}                             (the root changed: first of
                                             roots in settings.user.toml, searched at once)
-    GET  /api/shortcuts                  -> {shortcuts: {action: shortcut}, actions: {action: description}}
+    GET  /api/shortcuts                  -> {shortcuts: {action: shortcut}, actions: {action: description},
+                                            worktree_shortcuts: {combination: worktree}}
+    PUT  /api/shortcut  {action, shortcut} -> {shortcuts}   (one [shortcuts] key of settings.user.toml; "" removes)
+    PUT  /api/worktree-shortcut  {combination, name, old?} -> {worktree_shortcuts}  (one [worktree_shortcuts] key;
+                                            empty name removes; old: the combination before an edit)
+    PUT  /api/term  {worktree}     -> {id}                                        (the worktree's terminal: the one running
+                                            there, else a new shell in a PTY, cwd = the worktree)
+    GET  /api/terms               -> {terms: [{id, pid, cwd, alive, cols, rows}]}  (every terminal, oldest first)
+    GET  /api/term/info?id=       -> {id, pid, cwd, alive, cols, rows, env, os}   (one terminal's connection facts)
+    PUT  /api/term/input  {id, data} (data: base64 keystrokes) -> {}
+    GET  /api/term/output?id=&after= -> {chunk: base64, at, alive}              (long poll on the PTY's output)
+    PUT  /api/term/resize  {id, cols, rows} -> {}                                (TIOCSWINSZ on the PTY)
+    PUT  /api/term/kill  {id} -> {}                                              (end the shell; closing a tab only detaches)
     GET  /api/actions?w=&path=           -> {actions: [{plugin, name, label}]}     (the selection menu's plugin actions)
     PUT  /api/action?w=&path=  {plugin, name, text, from_line, to_line} -> {text}  (the action on the unsaved text:
                                             the new text, null when nothing changes; nothing is written)
     GET  /api/file-info?w=&path=         -> {general: [section], plugins: [section with plugin], problems: [...]}
                                             (the Info view; a section is {title, rows: [[key, value]], text})
+    GET  /api/table?w=&path=&limit=      -> {columns: [{name, type}], rows: [[value]], total, note}   (the file's first
+                                            `limit` rows, from the plugin that tables it — a data tab view; 404 when
+                                            no plugin tables this file)
     GET  /api/blame?w=&path=             -> {lines: [{line, text, hash, date, summary}]}  (the working copy; hash
                                             None for lines not committed yet)
     GET  /raw?w=&path=                   -> the file's bytes, for the types files.RENDERABLE lists
@@ -73,6 +92,8 @@ writes) and returns what to send:
                                             the editor's own documents, as HTML for the page; raw HTML left out)
 """
 
+import base64
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -82,6 +103,7 @@ from editor.paths import resolve_in, worktree_dir
 from editor.plugin_api import FileInfo
 from editor.plugins import Plugins
 from editor.session import Session
+from editor.term import Terminals
 from editor import settings as settings_module
 from editor.settings import Settings
 from editor.worktrees import Worktrees
@@ -105,6 +127,7 @@ class Context:
     session: Session | None = None
     mcp_token: str = ''  # what an MCP client must send as its bearer token
     plugins: Plugins | None = None
+    terms: 'Terminals | None' = None  # the PTYs behind terminal tabs
 
 
 class SaveRefused(Exception):
@@ -157,13 +180,32 @@ def get_status(ctx: Context, params: dict) -> dict:
     return {'branch': branch, 'changes': git.changes(base)}
 
 
+def _main_worktree_name(ctx: Context, main: Path) -> str:
+    """The main worktree's name as the root lists it ('.' for the root itself), or its absolute path when it sits
+    outside the root."""
+    resolved = main.resolve()
+    root = ctx.worktrees.root.resolve() if ctx.worktrees.root else None
+    if root is not None:
+        if resolved == root:
+            return '.'
+        if root in resolved.parents:
+            return resolved.relative_to(root).as_posix()
+    return str(main)
+
+
 def get_worktree(ctx: Context, params: dict) -> dict:
-    """What is known of a worktree beyond its files: git's view of its branch, and plugins' (the pull request)."""
+    """What is known of a worktree beyond its files: git's view of its branch and of its place among the repository's
+    worktrees, and plugins' (the pull request)."""
     base = worktree_dir(ctx.worktrees, params['w'])
-    info = {'worktree': params['w'], 'branch': None, 'upstream': None, 'commits': [], 'pull_request': None}
+    info = {'worktree': params['w'], 'kind': 'folder', 'main_worktree': None, 'branch': None, 'upstream': None, 'commits': [], 'pull_request': None, 'user': None}
     if params['w'] in ctx.worktrees.directories:
         return info
-    info.update(branch=git.branch(base), upstream=git.upstream(base), commits=git.recent_commits(base))
+    place = git.worktree_place(base)
+    if place:
+        info['kind'] = place['kind']
+        if place['kind'] == 'linked':
+            info['main_worktree'] = _main_worktree_name(ctx, Path(place['main']))
+    info.update(branch=git.branch(base), upstream=git.upstream(base), commits=git.recent_commits(base), user=git.identity(base))
     if ctx.plugins:
         info['pull_request'] = ctx.plugins.pull_request(params['w'])
     return info
@@ -177,10 +219,12 @@ def get_file(ctx: Context, params: dict) -> dict:
         _emit(ctx, 'file.read', info)
         return {'kind': 'text', **file, 'language': info.language}
     except files.NotText as reason:
+        info = _file_info(ctx, params['w'], base, path)
+        table = ctx.plugins.offers_table(info) if ctx.plugins else False
         content_type = files.renderable_type(path)
         if content_type:
-            return {'kind': 'raw', 'type': content_type}
-        return {'kind': 'binary', 'reason': str(reason)}
+            return {'kind': 'raw', 'type': content_type, 'table': table}
+        return {'kind': 'binary', 'reason': str(reason), 'table': table}
 
 
 def put_file(ctx: Context, params: dict, body: dict) -> dict:
@@ -400,7 +444,79 @@ def put_root(ctx: Context, params: dict, body: dict) -> dict:
 
 
 def get_shortcuts(ctx: Context, params: dict) -> dict:
-    return {'shortcuts': shortcuts.read(), 'actions': shortcuts.ACTIONS}
+    return {'shortcuts': shortcuts.read(), 'actions': shortcuts.ACTIONS,
+            'worktree_shortcuts': shortcuts.read_worktree_shortcuts()}
+
+
+def put_shortcut(ctx: Context, params: dict, body: dict) -> dict:
+    """Set one action's combination in [shortcuts] of settings.user.toml; "" removes it. Invalid combinations and
+    unknown actions are refused."""
+    action = body.get('action')
+    if action not in shortcuts.ACTIONS:
+        raise ValueError(f'unknown action {action!r}')
+    combination = body.get('shortcut') or ''
+    if combination and not shortcuts.SHORTCUT.fullmatch(combination):
+        raise ValueError(f'not a shortcut: {combination!r}')
+    settings_module.write_table_key('shortcuts', action, json.dumps(combination))
+    return {'shortcuts': shortcuts.read()}
+
+
+# Terminals (one shell in a PTY per worktree folder; local-only, like everything behind /api): spawn attaches to
+# the running one, keystrokes in as base64, output out as a long poll, resize, kill.
+
+
+def put_term(ctx: Context, params: dict, body: dict) -> dict:
+    base = worktree_dir(ctx.worktrees, body['worktree'])
+    return {'id': ctx.terms.spawn(base)}
+
+
+def put_term_input(ctx: Context, params: dict, body: dict) -> dict:
+    ctx.terms.write(int(body['id']), base64.b64decode(body['data']))
+    return {}
+
+
+def get_term_output(ctx: Context, params: dict) -> dict:
+    return ctx.terms.output_after(int(params['id']), int(params.get('after', 0)))
+
+
+def put_term_resize(ctx: Context, params: dict, body: dict) -> dict:
+    ctx.terms.resize(int(body['id']), int(body['cols']), int(body['rows']))
+    return {}
+
+
+def get_terms(ctx: Context, params: dict) -> dict:
+    return {'terms': ctx.terms.list()}
+
+
+def get_term_info(ctx: Context, params: dict) -> dict:
+    return ctx.terms.info(int(params['id']))
+
+
+def put_term_kill(ctx: Context, params: dict, body: dict) -> dict:
+    ctx.terms.close(int(body['id']))
+    return {}
+
+
+def put_worktree_shortcut(ctx: Context, params: dict, body: dict) -> dict:
+    """Set one [worktree_shortcuts] entry: {combination, name} writes it, an empty name removes it, and `old` (the
+    combination before an edit) is removed too when it differs."""
+    combination = (body.get('combination') or '').strip()
+    name = body.get('name')
+    old = (body.get('old') or '').strip()
+    if old and old != combination:
+        settings_module.write_table_key('worktree_shortcuts', old, None)
+    if not name:
+        target = combination or old
+        if not target:
+            raise ValueError('a combination is needed to remove one')
+        settings_module.write_table_key('worktree_shortcuts', target, None)
+    else:
+        if not shortcuts.SHORTCUT.fullmatch(combination):
+            raise ValueError(f'not a shortcut: {combination!r}')
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError('a worktree name is needed')
+        settings_module.write_table_key('worktree_shortcuts', combination, json.dumps(name.strip()))
+    return {'worktree_shortcuts': shortcuts.read_worktree_shortcuts()}
 
 
 def get_file_info(ctx: Context, params: dict) -> dict:
@@ -424,6 +540,15 @@ def get_file_info(ctx: Context, params: dict) -> dict:
     plugins = ctx.plugins.file_info(info) if ctx.plugins else []
     problems = ctx.plugins.problems(params['w'], relative) if ctx.plugins else []
     return {'general': general, 'plugins': plugins, 'problems': problems}
+
+
+def get_table(ctx: Context, params: dict) -> dict:
+    """A file's first `limit` rows as a table, from the plugin that tables it (parquet): what a data tab shows."""
+    base, path = _target(ctx, params)
+    if not ctx.plugins:
+        raise KeyError('no plugins')
+    info = _file_info(ctx, params['w'], base, path)
+    return ctx.plugins.table(info, int(params.get('limit', 200)))
 
 
 def get_actions(ctx: Context, params: dict) -> dict:

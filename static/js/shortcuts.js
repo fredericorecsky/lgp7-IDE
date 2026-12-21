@@ -1,6 +1,7 @@
-// Keyboard shortcuts, from the settings ([shortcuts], GET /api/shortcuts): 'Alt+M' style, modifiers then one key.
-// Letters and digits match the physical key (event.code), so Alt+letter works on a Mac. Heard before the editor
-// sees the key; ignored while a dialog is open.
+// Keyboard shortcuts, from the settings (GET /api/shortcuts): [shortcuts] maps actions to 'Alt+M' style
+// combinations, [worktree_shortcuts] maps combinations to worktree names (they switch the picker). Letters and
+// digits match the physical key (event.code), so Alt+letter works on a Mac. Heard before the editor sees the key;
+// ignored while a dialog is open.
 
 import { getShortcuts } from './api.js';
 
@@ -17,24 +18,53 @@ function pressed(event) {
   return [...parts, key].join('+');
 }
 
-// handlers: {action: run}. Answers {action: shortcut} as loaded, for showing them.
-export async function bindShortcuts(handlers) {
-  let shortcuts = {};
+// One listener, reading maps that reloadShortcuts() refills, so a change on the Shortcuts page applies at once.
+let handlers = {};
+let onWorktree = null;
+let byCombination = new Map();
+let byWorktree = new Map();
+
+async function load() {
   try {
-    ({ shortcuts } = await getShortcuts());
+    const { shortcuts = {}, worktree_shortcuts = {} } = await getShortcuts();
+    byCombination = new Map(
+      Object.entries(shortcuts).filter(([action, combination]) => combination && handlers[action]).map(([action, combination]) => [combination.toLowerCase(), action]),
+    );
+    byWorktree = new Map(
+      Object.entries(worktree_shortcuts).map(([combination, name]) => [combination.toLowerCase(), name]),
+    );
+    return shortcuts;
   } catch {
     return {};
   }
-  const byCombination = new Map(
-    Object.entries(shortcuts).filter(([action, combination]) => combination && handlers[action]).map(([action, combination]) => [combination.toLowerCase(), action]),
-  );
+}
+
+// handlers: {action: run}; onWorktree(name) runs for a [worktree_shortcuts] combination. Answers {action: shortcut}
+// as loaded, for showing them.
+export async function bindShortcuts(actionHandlers, worktreeHandler) {
+  handlers = actionHandlers;
+  onWorktree = worktreeHandler;
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return;
-    const action = byCombination.get(pressed(event).toLowerCase());
-    if (!action) return;
-    event.preventDefault();
-    event.stopPropagation();
-    handlers[action]();
+    const combination = pressed(event).toLowerCase();
+    const action = byCombination.get(combination);
+    if (action) {
+      event.preventDefault();
+      event.stopPropagation();
+      handlers[action]();
+      return;
+    }
+    const name = byWorktree.get(combination);
+    if (name && onWorktree) {
+      event.preventDefault();
+      event.stopPropagation();
+      onWorktree(name);
+    }
   }, true);
-  return shortcuts;
+  return load();
+}
+
+// Read the settings again (after a change on the Shortcuts page): the maps above switch over.
+export function reloadShortcuts() {
+  return load();
 }

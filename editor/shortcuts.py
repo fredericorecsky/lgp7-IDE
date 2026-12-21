@@ -17,9 +17,12 @@ ACTIONS = {
     'cycle_tab': 'Cycle the active tab’s views, as a click on it does (Markdown: split, preview, file; diff: diff, edit, blame)',
     'llm_note': 'Leave an LLM note on the selection, the file, or (no tab open) the worktree',
     'stage_close': 'Change mode: stage the active tab’s file, close it, and open the next one to review',
+    'term_wrap': 'Toggle word wrap in the active terminal tab',
+    'editor_wrap': 'Toggle word wrap (line wrapping) in the text editors',
+    'term_show': 'Attach the worktree’s terminal tab (the one running there, started if it is not)',
 }
-DEFAULTS = {'mode': 'Alt+M', 'close_tab': 'Alt+W', 'cycle_tab': 'Alt+T', 'llm_note': 'Alt+N', 'stage_close': 'Alt+A'}
-KEY = r'(?:[A-Z0-9]|F(?:[1-9]|1[0-2])|Escape|Enter|Space|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right))'
+DEFAULTS = {'mode': 'Alt+M', 'close_tab': 'Alt+W', 'cycle_tab': 'Alt+T', 'llm_note': 'Alt+N', 'stage_close': 'Alt+A', 'term_wrap': 'Alt+R', 'editor_wrap': 'Alt+L', 'term_show': 'Ctrl+`'}
+KEY = r'(?:[A-Z0-9]|`|F(?:[1-9]|1[0-2])|Escape|Enter|Space|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right))'
 SHORTCUT = re.compile(rf'(?:(?:Ctrl|Alt|Shift|Meta)\+)*{KEY}')
 
 
@@ -35,3 +38,14 @@ def read(defaults=SETTINGS_FILE, user=USER_SETTINGS_FILE) -> dict:
 
 def _shortcuts(path) -> dict:
     return _table(path, 'shortcuts')
+
+
+def read_worktree_shortcuts(defaults=SETTINGS_FILE, user=USER_SETTINGS_FILE) -> dict:
+    """{combination: worktree name} from the [worktree_shortcuts] table: a key combination that switches the picker
+    to the named worktree. An invalid combination, or a value that is not a name, is dropped."""
+    found = {}
+    for source in (_table(defaults, 'worktree_shortcuts'), _table(user, 'worktree_shortcuts')):
+        for combination, name in source.items():
+            if isinstance(name, str) and name.strip() and SHORTCUT.fullmatch(combination):
+                found[combination] = name
+    return found

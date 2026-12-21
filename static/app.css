@@ -4,6 +4,7 @@
   --panel: #ffffff;
   --fg: #1f2328;
   --muted: #6b7178;
+  --muted-2: #8b939c;
   --line: #dcdfe3;
   --accent: #2f6fde;
   --dirty: #8fb0e6;
@@ -30,6 +31,7 @@
   --panel: #1d2024;
   --fg: #e3e6ea;
   --muted: #8b929a;
+  --muted-2: #b6bdc6;
   --line: #2e3237;
   --accent: #6ea0ff;
   --dirty: #4a6699;
@@ -79,7 +81,10 @@ select { width: 100%; padding: 4px 6px; background: var(--panel); border: 1px so
 .block { padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .block.grow { flex: 1; min-height: 0; overflow: auto; }
 /* The left panel's font and size from Worktree → Appearance (set on :root by appearance.js). */
-.tree, #worktree { font-family: var(--panel-font, var(--mono)); font-size: var(--panel-font-size, 13px); }
+.tree { font-family: var(--panel-font, var(--mono)); font-size: var(--panel-font-size, 13px); }
+/* The worktree picker is interface chrome, not panel content: the interface font (Selawik, the open Segoe-metric
+   font), whatever the panel font is set to. */
+#worktree { font-family: var(--sans); font-size: var(--panel-font-size, 13px); }
 .tree-item {
   display: flex; gap: 6px; align-items: center; padding: 1px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap;
 }
@@ -118,8 +123,11 @@ select { width: 100%; padding: 4px 6px; background: var(--panel); border: 1px so
 /* A section title's menu, as a page over the right column. */
 .main { position: relative; }
 .menu-page { position: absolute; inset: 0; z-index: 10; padding: 32px 40px; background: var(--bg); overflow: auto; }
-.menu-page-title { margin: 0 0 16px; font-size: 20px; font-weight: 600; }
-.menu-page-subtitle { margin: -10px 0 18px; font-size: 13px; color: var(--muted); }
+/* The page menu's header: the back button (←, same as an app page's) and the title. A click outside the page does
+   not close it — only the back button or Escape does. */
+.menu-page-header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.menu-page-title { margin: 0; font-size: 20px; font-weight: 600; }
+.menu-page-subtitle { margin: -8px 0 18px; font-size: 13px; color: var(--muted); }
 .menu-page-body { display: grid; grid-template-columns: minmax(14rem, 28rem) minmax(12rem, 26rem); gap: 40px; align-items: start; }
 .menu-page-items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .menu-page-about { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
@@ -129,7 +137,12 @@ select { width: 100%; padding: 4px 6px; background: var(--panel); border: 1px so
 .menu-toggle .switch-track { order: 0; }
 .menu-page-items .menu-item { font-size: 15px; width: auto; }
 .menu-page-items hr { align-self: stretch; border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
-/* A page of controls in a tab (Appearance). */
+/* An app page (Plugins, Appearance, Code editor, Help): over the right column, above the menu that opened it —
+   not a tab; the back button (or a click outside, or Escape) returns to that menu. */
+.app-page { position: absolute; inset: 0; z-index: 11; display: flex; flex-direction: column; background: var(--bg); }
+.app-page-header { display: flex; align-items: center; gap: 14px; padding: 24px 32px 0; }
+.app-page-content { position: relative; flex: 1; min-height: 0; }
+/* A page of controls (Appearance, Code editor). */
 .page { flex-direction: column; padding: 24px 32px; overflow: auto; max-width: 48rem; }
 
 /* Right column */
@@ -161,13 +174,16 @@ select { width: 100%; padding: 4px 6px; background: var(--panel); border: 1px so
 /* Appearance → Preview side "left": in a split view the preview pane (the second in the DOM) comes first. */
 html[data-preview-side="left"] .view.with-preview[data-layout="split"] { flex-direction: row-reverse; }
 html[data-preview-side="left"] .view.with-preview[data-layout="split"] > .pane + .pane { border-left: 0; border-right: 1px solid var(--line); }
+/* The action screen's two columns share the width, the actions' side wider (4:3, their widest sizes), shrinking
+   evenly together on a narrower window; when they no longer fit side by side they stack, the metadata (User
+   details) on top (wrap-reverse puts the second column's row first). */
 .empty {
-  height: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 32px;
+  height: 100%; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: center; gap: 32px;
   padding: 24px; overflow: auto;
 }
-.empty-main { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.empty-main { flex: 4 1 18rem; max-width: 36rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 /* The worktree's metadata beside the actions (Changed view). */
-.worktree-info { width: min(22rem, 100%); padding-left: 24px; border-left: 1px solid var(--line); font-size: 13px; }
+.worktree-info { flex: 3 1 13.5rem; max-width: 27.5rem; min-width: 0; padding-left: 24px; border-left: 1px solid var(--line); font-size: 13px; }
 .worktree-info[hidden] { display: none; }
 .worktree-info h3 { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .worktree-info h3:first-child { margin-top: 0; }
@@ -182,10 +198,16 @@ html[data-preview-side="left"] .view.with-preview[data-layout="split"] > .pane +
 .note-item:hover, .note-item:focus-visible { background: var(--bg); }
 .note-place { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .note-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* The Notes page's list reuses the note item's look (above); just its own list shell. */
+.notes-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.notes-list li { display: block; }
 .empty[hidden] { display: none; }
-.empty-main > p { margin: 0; }
-/* Which files view is on, on the action screen: both names, the current one in the text colour. */
+/* The hint under the actions: 12px, the pivot's size. All sizing stays in CSS, per context. */
+.empty-main > p { margin: 0; font-size: 12px; }
+/* Which files view is on, on the action screen: both names clickable, the current one in the text colour. */
 .mode-pivot { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
+.mode-pivot [data-view] { cursor: pointer; }
+.mode-pivot [data-view]:hover { text-decoration: underline; }
 .mode-pivot .current { color: var(--fg); font-weight: 600; }
 /* The notification bar (components/toast.js): across the top, slides in, leaves after a few seconds. */
 .toast {
@@ -227,6 +249,10 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .pane + .pane { border-left: 1px solid var(--line); }
 /* Code: font and size from Worktree → Appearance (set on :root by appearance.js). */
 .CodeMirror { height: 100%; font-family: var(--code-font, var(--mono)); font-size: var(--code-font-size, 13px); }
+/* The fold gutter and markers: quiet, the accent under the pointer (the vendored foldgutter.css draws the arrows). */
+.CodeMirror-foldgutter { color: var(--muted); }
+.CodeMirror-foldgutter-open:hover, .CodeMirror-foldgutter-folded:hover { color: var(--accent); }
+.CodeMirror-foldmarker { color: var(--muted); text-shadow: none; }
 .preview-frame, .raw-frame { width: 100%; height: 100%; border: 0; }
 .raw-frame { background: #fff; }
 .raw-media { max-width: 100%; max-height: 100%; margin: auto; display: block; }
@@ -274,6 +300,14 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .info-section details summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 
 /* Blame: commit and subject once per run of lines, then the line */
+/* A tabled file's data view (parquet): like the diff's table, scrollable, a caption on top, sticky headers. */
+.data-pane { overflow: auto; }
+.data-caption { margin: 0 0 8px; font-size: 12px; }
+.data-table { border-collapse: collapse; font-family: var(--code-font, var(--mono)); font-size: var(--code-font-size, 13px); }
+.data-table th, .data-table td { padding: 1px 12px 1px 0; text-align: left; white-space: pre; border-bottom: 1px solid var(--line); }
+.data-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-weight: 500; }
+.data-table col.no, .data-table th.no, .data-table td.no { width: 4.5em; text-align: right; color: var(--muted); user-select: none; }
+.data-table td.null { color: var(--muted); font-style: italic; }
 .blame { width: 100%; border-collapse: collapse; font-family: var(--code-font, var(--mono)); font-size: var(--code-font-size, 13px); table-layout: fixed; }
 .blame td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; word-break: break-all; }
 .blame tr.first td { border-top: 1px solid var(--line); }
@@ -293,25 +327,26 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .modal-small { width: min(30rem, 92vw); }
 .modal-medium { width: min(44rem, 92vw); }
 .modal-large { width: min(60rem, 92vw); }
-/* Plugins page (Worktree → Plugins): the plugins as the main column, the log on the right; states in words. */
-.plugins-page { display: grid; grid-template-columns: 3fr minmax(16rem, 2fr); gap: 32px; padding: 24px; overflow: hidden; }
-.plugins-page section { display: flex; flex-direction: column; min-height: 0; }
+/* Plugins page (Worktree → Plugins): a page like the others, with a pivot (plugins, log) under the title. The
+   plugins tab reuses the menu page's shape (as Worktree's own menu): items on the left, the hovered or focused
+   plugin's description on the right; a picked one (clicked) also shows its own log lines there. Smaller than a
+   page's own text, like a menu. States are said in words. */
+.plugins-tab { min-width: 0; }
+.plugins-list .plugins-entry { display: flex; gap: 10px; align-items: center; padding: 2px 0; font-size: 14px; width: 100%; }
+.plugins-list .menu-item { font-size: 13px; }
+.plugins-off .plugins-name { color: var(--muted); }
+.plugins-state { font-family: var(--mono); font-size: 11px; }
+.plugins-name[aria-pressed="true"] { color: var(--accent); }
+.plugins-why { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plugins-about { min-width: 0; overflow-wrap: anywhere; }
+.plugins-summary { margin: 0 0 6px; font-size: 13px; }
+.plugins-more { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.plugins-sub { margin-top: 10px; }
+.plugins-about .plugins-log { max-height: 16rem; }
 .plugins-log {
   flex: 1; overflow: auto; margin: 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line);
   border-radius: 4px; font: 12px/1.5 var(--mono); white-space: pre-wrap;
 }
-.plugins-list { list-style: none; margin: 0; padding: 0; overflow: auto; }
-.plugins-entry { display: grid; grid-template-columns: auto 4.5em 1fr; column-gap: 10px; align-items: center; padding: 3px 0; font-size: 15px; }
-.plugins-off .plugins-name { color: var(--muted); }
-.plugins-state { font-family: var(--mono); font-size: 12px; }
-.plugins-name { justify-self: start; border: 0; background: none; padding: 0; text-align: left; font-size: inherit; cursor: pointer; }
-.plugins-name[aria-pressed="true"] { color: var(--accent); }
-.plugins-why { grid-column: 3; font-size: 12px; color: var(--muted); }
-.plugins-detail { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 8px; }
-.plugins-summary { margin: 0; font-size: 15px; }
-.plugins-more { margin: 0; font-size: 13px; color: var(--muted); }
-.plugins-sub { margin-top: 8px; }
-.plugins-back { align-self: flex-start; }
 /* A toggle (role=switch): the state in words beside a small track; the words carry it, the shape repeats it. */
 .switch { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; cursor: pointer; }
 .switch-track { position: relative; width: 30px; height: 16px; border-radius: 8px; background: var(--line); transition: background 0.15s; }
@@ -333,6 +368,22 @@ button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark
 }
 
 .appearance-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
+/* A row's label (Appearance, Code editor): one unit bigger than the page text, a lighter gray than the rest. */
+.appearance-row > span { font-size: 15px; color: var(--muted-2); }
+/* The addon switch on the Code editor page: the accent when on. */
+.addon-row input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+/* The Shortcuts page: rows like Appearance's, with a text field per row; a worktree shortcut takes two fields and a
+   remove button, the last row adds one. */
+.shortcut-rows { margin-bottom: 8px; }
+.shortcut-sub { margin: 18px 0 4px; font-size: 18px; }
+.shortcut-hint { margin: 0 0 8px; font-size: 13px; }
+.shortcut-field { padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font: inherit; color: inherit; }
+.shortcut-field.shortcut-combination { width: 8rem; }
+.shortcut-field.shortcut-name { flex: 1; min-width: 12rem; }
+.shortcut-pair { justify-content: flex-start; }
+/* A terminal tab: the pane pads, the host fills it; the vendored xterm.css sizes the screen inside the host. */
+.term-pane { padding: 6px; }
+.term-host { height: 100%; }
 /* LLM note */
 .note-quote {
   max-height: 10rem; overflow: auto; margin: 0 0 8px; padding: 8px 10px; background: var(--bg);
@@ -342,9 +393,10 @@ button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark
 
 /* Worktree → Help: the editor's documents in the page's own type (views.js helpView). */
 .doc-page { flex-direction: column; overflow: auto; padding: 20px 32px 48px; }
-.doc-pivot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 16px; }
-.doc-pivot button { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); }
-.doc-pivot button.current { color: var(--fg); font-weight: 600; }
+/* A pivot row of text buttons (Help's documents, the Plugins page's plugins/log); the current one stands out. */
+.pivot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 16px; }
+.pivot button { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); }
+.pivot button.current { color: var(--fg); font-weight: 600; }
 .doc { max-width: 52rem; font-size: 14px; line-height: 1.55; }
 .doc h1 { font-size: 26px; margin: 0 0 12px; }
 .doc h2 { font-size: 18px; margin: 28px 0 8px; }

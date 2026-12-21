@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60">
+  <title>Sample</title>
+  <desc>A small fixture</desc>
+  <rect x="4" y="4" width="112" height="52" rx="6" fill="#336699"/>
+  <circle cx="60" cy="30" r="14" fill="#ffffff"/>
+  <text x="60" y="34" text-anchor="middle">lgp7</text>
+</svg>

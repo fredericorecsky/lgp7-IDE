@@ -64,6 +64,28 @@ class DataPluginsTest(unittest.TestCase):
         self.assertEqual(found['Schema']['when'], 'TIMESTAMP (ns) (INT64) · optional')
         self.assertEqual(found['Schema']['tags.list.element'], 'STRING (BYTE_ARRAY) · optional')
 
+    def test_parquet_table_first_rows(self):
+        file = FileInfo('w', 'sample.parquet', FIXTURES / 'sample.parquet', None, False)
+        table = self.plugins.table(file, 200)
+        self.assertEqual([column['name'] for column in table['columns']], ['id', 'name', 'when', 'price'])
+        self.assertEqual(table['total'], 3)
+        self.assertEqual([row[0] for row in table['rows']], [1, 2, 3])
+        self.assertEqual(table['rows'][0][1], 'a')
+        self.assertIsNone(table['rows'][1][1])  # a null cell
+        self.assertTrue(table['rows'][0][2].startswith('2026-01-01'))  # TIMESTAMP (ns) as text
+        self.assertIn('nested columns not shown: tags.list.element', table['note'])
+        limited = self.plugins.table(file, 2)
+        self.assertEqual(len(limited['rows']), 2)
+        self.assertIn('first 2 of 3 rows', limited['note'])
+
+    def test_svg_info(self):
+        found = self.info('icon.svg', (FIXTURES / 'sample.svg').read_bytes(), 'xml')
+        svg = found['SVG image']
+        self.assertEqual((svg['Size'], svg['viewBox']), ('120 × 60', '0 0 120 60'))
+        self.assertEqual(svg['Title'], 'Sample')
+        self.assertIn('1 rect', svg['Elements'])
+        self.assertIn('not well-formed', self.info('broken.svg', b'<svg><rect>', 'xml')['SVG image']['XML'])
+
     def test_json_with_comments_lines_and_errors(self):
         self.assertEqual(self.info('tsconfig.json', '{\n  // comment\n  "a": [1, 2,],\n}\n', 'json')['JSON']['Keys'], '1: a')
         self.assertIn('line 2', self.info('bad.json', '{\n  "a": 1,,\n}', 'json')['JSON']['Syntax'])

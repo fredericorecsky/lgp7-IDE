@@ -1,4 +1,4 @@
-// The commit box in the empty right side: shown when there are changes and every one is staged.
+// The commit box in the empty right side: shown in Changed only when there are changes and every one is staged.
 // Cmd/Ctrl+Enter in the message commits too. Hooks may take a while: the button waits, then says how it went.
 
 import { commit } from './api.js';
@@ -42,8 +42,8 @@ export function createCommitBox({ worktree, onCommitted }) {
   });
 
   return {
-    show(changes) {
-      const ready = changes.length > 0 && changes.every(({ code }) => isStaged(code));
+    show(changes, view) {
+      const ready = view === 'changed' && changes.length > 0 && changes.every(({ code }) => isStaged(code));
       box.hidden = !ready;
       count.textContent = ready ? `(${changes.length} staged)` : '';
     },

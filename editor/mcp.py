@@ -19,9 +19,10 @@ PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
 INSTRUCTIONS = (
     "The user's local code editor. editor_view says which worktree, tabs, file and selection the user has in front "
     'of them, and which tabs have unsaved changes (unsaved_changes shows them). Notes are remarks the user left on '
-    'lines for you: read them with list_notes, clear them once handled. plugin_problems lists what the editor\'s '
+    'lines for you. They are a queue, not a log: list_notes, handle each one, then clear_notes for the handled ids '
+    'in the same turn — a read note is never left behind. plugin_problems lists what the editor\'s '
     'plugins found (syntax errors, lint), also in unsaved text; plugin_status says which plugins work; '
-    'worktree_info gives a worktree\'s branch, upstream, recent commits and pull request. You can open or close '
+    'worktree_info gives a worktree\'s place (main or linked worktree, and where the main is), branch, upstream, recent commits, pull request and the commit identity. You can open or close '
     'tabs in the editor; saving, creating files, staging and committing are the user\'s, not available here.'
 )
 # What a tool may raise that is the caller's problem, answered as a tool error rather than a protocol error.
@@ -49,9 +50,9 @@ TOOLS = {
         'The changes the user typed but did not save, as a unified diff against the file on disk.',
         _schema({'path': {'type': 'string', 'description': 'One unsaved file; all of them when left out.'}}),
     ),
-    'list_notes': ('Notes the user left for you on lines of a file, oldest first.', _schema()),
+    'list_notes': ('Notes the user left for you, oldest first. They are a queue: handle each, then clear_notes in the same turn.', _schema()),
     'clear_notes': (
-        'Clear notes once handled.',
+        'Clear notes once handled: call with the handled ids (or all) in the same turn as you read them. Never clear a note you have not handled.',
         _schema({'ids': {'type': 'array', 'items': {'type': 'integer'}, 'description': 'Which; all when left out.'}}),
     ),
     'plugin_problems': (
@@ -63,8 +64,10 @@ TOOLS = {
     ),
     'plugin_status': ('Each enabled plugin: ok, unavailable (never runs) or failing (its last call failed), and why.', _schema()),
     'worktree_info': (
-        "A worktree's metadata: branch, upstream (remote branch, ahead/behind as last fetched), last 3 commits, and the "
-        'pull request a plugin found for the branch (number, title, state, url, draft, base, head, review, checks).',
+        "A worktree's metadata: kind ('main', 'linked' or 'folder') and, for a linked worktree (`git worktree add`), "
+        'main_worktree (its name, or its path when outside the root), branch, upstream (remote branch, ahead/behind as '
+        'last fetched), last 3 commits, the pull request a plugin found for the branch (number, title, state, url, '
+        'draft, base, head, review, checks), and the author/committer name and email git would use for a commit there (user).',
         _schema({'worktree': {**WORKTREE, 'description': 'A worktree name; the one on screen when left out.'}}),
     ),
     'list_worktrees': (

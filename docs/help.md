@@ -33,20 +33,25 @@ action screen.
 
 Section titles open their menus, as a page over the right column: the title's name, then its items, and beside them
 what the item under the pointer (or the keyboard focus) does. A choice, a click beside the items or Escape closes
-it; a toggle flips in place. The selection menu (a right-click) stays small, beside the pointer.
+it; a toggle flips in place. The selection menu (a right-click) stays small, beside the pointer. Choosing **Plugins**,
+**Appearance**, **Code editor**, **Shortcuts**, **Notes** or **Help** opens that page over the action screen too — above the menu, not as a
+tab: its **←** back button, a click outside or Escape returns to the menu, and another click outside to the action
+screen.
 
 | Title | Items |
 |---|---|
-| Worktree | Change the root; Rescan the root for checkouts; Plugins; Appearance; Help |
+| Worktree | Change the root; Rescan the root for checkouts; Plugins; Appearance; Code editor; Shortcuts; Notes; Help |
 | Files | All files; Changed only; Refresh; Notify on switch (a toggle). Under its name: the shortcut that switches the view |
 
-Server settings (root, scan depth, port, plain folders, plugins) live in `settings.toml`, overridden by
-`settings.user.toml`, and take effect on restart.
+Server settings (root, scan depth, port, plain folders, plugins, shortcuts) live in `settings.toml`, overridden
+by `settings.user.toml`, and take effect on restart. Beside them, git-ignored, the editor keeps its own SQLite file
+`lgp7-ide.db` — one per installation — where what survives a restart is stored (today the LLM notes).
 
 ## File tree
 
 The picker lists every git checkout under the root, down to the configured depth and skipping excluded folders,
-and the plain folders listed in the settings. A new checkout appears after Worktree → Rescan.
+and the plain folders listed in the settings. A new checkout appears after Worktree → Rescan, which says in a
+notification what the scan found (how many worktrees, any new or gone).
 
 | View | Shows | Click opens |
 |---|---|---|
@@ -63,16 +68,18 @@ The tree refreshes when the page regains focus, when a tab is closed by its butt
 
 - Open folders, open tabs and the active tab are stored per worktree, in the browser. Switching worktree closes
   the current tabs and restores the other worktree's set; cancelling a save prompt aborts the switch.
-- New file tabs and Help are not restored.
+- New file tabs are not restored.
 - The close button (×) sits at the left of each tab.
 - A click on an inactive tab activates it. A click on the active tab cycles its views:
 
   | Tab | Cycle |
   |---|---|
   | file, image, PDF | the file → `info` |
+  | SVG | `preview` (rendered) → `info` → `file` (the source) |
+  | a tabled binary (parquet) | `info` → `data` (the first 200 rows as a table) |
   | Markdown | split → `preview` → `file` → `info` |
   | diff | `diff` → `edit` → `blame` |
-  | help, plugins, appearance | none (Help: a row of the documents on top moves between them) |
+  | terminal | the shell → `info` (the connection's facts) |
 
 - `info` shows a spinner while the information is gathered (Docker, ruff and PyPI take a moment), then the
   file's information in two columns. Left, for any file: the file system (path, language, size,
@@ -87,6 +94,10 @@ The tree refreshes when the page regains focus, when a tab is closed by its butt
   | blue | unsaved changes, typing |
   | light gray | 2 s without typing: the plugins check is pending; blue again once it finds no error |
   | light red | a plugin reports an error in the file (saved or not) |
+
+- Code folds in the gutter beside the line numbers: click the marker to fold a block, click again to unfold;
+  **Ctrl-Q** folds at the cursor. Braces, brackets and parentheses fold in brace languages, indented blocks by
+  indentation, Markdown at its headings, comment runs as one.
 
 ## Saving
 
@@ -152,23 +163,33 @@ When the page regains focus, every open file tab is compared with the disk.
 ## Action screen
 
 With no tab open, the right column lists the actions available for the worktree. Above them, a quiet indicator
-names the files view: *all files* or *changed only*, the current one brighter.
+names the files view: *all files* or *changed only* — click either name (or Files menu, or the shortcut) to
+switch, the current one brighter.
 
 | Action | Shown | Does |
 |---|---|---|
 | New file | always | an empty tab; on close, a folder picker (starting at the last opened folder) asks for the path; existing paths are refused |
 | New folder | always | a folder picker and a name (`a/b` creates both); existing paths are refused |
+| Terminal | always | a shell in the worktree, in a terminal tab — see [Terminal](#terminal) |
 | Delete… | All files view | pick a file (click it) or a folder (open it); a folder needs **Recursive** on; a link is deleted, never what it points to; the worktree itself cannot be picked |
-| Stage tracked changes | tracked files have unstaged changes | `git add -u`: edits and removals; untracked files stay out |
-| Stage all (with new files) | anything is unstaged or untracked | `git add --all`: edits, removals and new files; ignored files stay out |
-| Commit box | there are changes and all are staged | Cmd/Ctrl+Enter commits; git hooks run; the tree then returns to All files |
+| Stage tracked changes | Changed only; tracked files have unstaged changes | `git add -u`: edits and removals; untracked files stay out |
+| Stage all (with new files) | Changed only; anything is unstaged or untracked | `git add --all`: edits, removals and new files; ignored files stay out |
+| Commit box | Changed only; there are changes and all are staged | Cmd/Ctrl+Enter commits; git hooks run; the tree then returns to All files |
 
-Beside the actions, the information panel changes with the mode:
+Beside the actions, the information panel changes with the mode. Above everything, in both modes, a **User
+details** section shows the name, email, committer name and committer email git would use for a commit in the
+worktree (from its config and the environment). For a git worktree, a **Worktree** section right under it says
+whether it is the repository's main worktree or a linked one (`git worktree add`) — and for a linked one, where
+the main worktree is (its name under the root, or its path when outside).
 
-| Mode | Shows |
+| Mode | Shows (under User details) |
 |---|---|
 | Regular (All files) | the branch, the pull request in one line, the last 3 LLM notes (a click edits or deletes one; with none, **Add a note** leaves one on the worktree) |
 | Change (Changed only) | the branch, the remote branch with commits ahead and behind (as last fetched; nothing is fetched), the pull request (link, state, review, checks), counts of changed, staged and untracked files, the last 3 commits |
+
+The actions and the information panel share the row, the actions' side wider (about 4:3). On a narrower window the
+two shrink evenly and stay side by side; when they no longer fit, they stack with the information panel —
+**User details** first — on top.
 
 ## Selection menu
 
@@ -210,12 +231,31 @@ Server-side checks and formatters enabled in the settings; reference: `docs/plug
   PyPI's public data).
 - Text with terminal colours (a saved plan's output, a log) shows its colours, with the colour codes hidden.
 - A red dot on the Worktree title: a plugin is not working (missing tool, error, timeout). Worktree → Plugins opens
-  the plugins page as a tab. On the left, every plugin that comes with the editor, each with a toggle (on, off)
-  and, when on, `[ok]` or `[fail]` with why it fails. A toggle loads or drops the plugin at once and stores the
-  list as `[plugins] enabled` in `settings.user.toml`. On the right, the plugins' log since the editor started
-  (loads, checks, status changes, failures, their own messages); a click on a plugin's name shows instead what it
-  does (its description) and its own log lines, and **All plugins' log** goes back.
+  the plugins page over the action screen — not a tab: the title **Plugins**, then a pivot with **plugins** and
+  **log**. The plugins tab lists every plugin that comes with the editor, each with a toggle (on, off) and, when
+  on, `[ok]` or `[fail]` with why it fails; a click on a plugin's name shows what it does (its description) and its
+  own log lines under the list. A toggle loads or drops the plugin at once and stores the list as
+  `[plugins] enabled` in `settings.user.toml`. The log tab shows the plugins' log since the editor started (loads,
+  checks, status changes, failures, their own messages).
   The page asks again each time it shows. A plugin that is not working never blocks a save.
+
+## Terminal
+
+**Terminal** on the action screen opens a shell in a terminal tab, running in the worktree's directory. The frontend
+is xterm.js (vendored, MIT, loaded on first use); the backend is a PTY from Python's stdlib (`editor/term.py`), with
+input as POSTs and output as a long poll — no WebSocket. The editor only listens on 127.0.0.1 and every API request
+carries its header, so the terminal is reachable from this machine's browser and nothing else.
+
+- `TERM=xterm-256color` and `COLORTERM=truecolor` are set, and resizes are propagated (`TIOCSWINSZ`), so vim, less
+  and **tmux** work in it. The terminal takes the code font and size from Appearance; **Alt+R** (`term_wrap`) toggles
+  word wrap in the active terminal tab.
+- There is **one terminal per worktree**: opening the terminal anywhere (the action, **Ctrl+``** / `term_show`)
+  attaches to the one already running there instead of starting another. Closing the tab only detaches — the shell
+  keeps running, also across a worktree switch and a page reload; when it exits, the next open starts a new one. Run
+  **tmux** inside it for more than one session. A click on the active terminal tab cycles to an `info` view of the
+  connection (id, pid, working folder, size, environment, machine) and back. When the editor stops, its
+  terminals are killed.
+- Run your harnesses here: `vibe`, `claude`, anything.
 
 ## LLM notes
 
@@ -224,10 +264,13 @@ An LLM note attaches a remark to lines of a file, a file, or the worktree, for w
 
 - Left from the [selection menu](#selection-menu) (on the selected lines of a file or a diff, or on text selected
   in a file's `info` view, quoted and marked `on: info`), or from the information panel (on the worktree). Cmd/Ctrl+Enter submits.
-- The information panel lists the last 3; a click opens the note to edit or delete it.
+- The information panel lists the last 3; a click opens the note to edit or delete it. **Worktree → Notes**
+  lists every note on the worktree, oldest first — each one clickable to edit or delete, and an **Add a note**
+  button leaves a new one.
 - On a diff, the quote uses `-` for HEAD and `+` for the working copy; line numbers are the working copy's where
   present. The note is marked `on: diff`.
-- Any number of notes per file. The server keeps the latest 200, in memory only: a restart discards them.
+- Any number of notes per file. The server keeps the latest 200 in its database file (`lgp7-ide.db`, beside the
+  settings, git-ignored): a restart keeps them.
 - The MCP client is not notified; it reads notes when asked, and clears each one once handled.
 
 ## MCP
@@ -276,10 +319,21 @@ Tools load when the client connects: after the editor gains a tool, reconnect th
 | `cycle_tab` | Alt+T | cycle the active tab's views, as a click on it does |
 | `llm_note` | Alt+N | an LLM note on the selection or the file; with no tab open, on the worktree |
 | `stage_close` | Alt+A | change mode only: stage the active tab's file and close it, no prompt, then open the next file with unstaged changes (path order, wrapping; a diff, or the file when new) to review the changes one by one; unsaved edits are saved first (a refused save stops it) |
+| `term_wrap` | Alt+R | toggle word wrap in the active terminal tab |
+| `editor_wrap` | Alt+L | toggle word wrap (line wrapping) in the text editors; kept in this browser (localStorage) |
+| `term_show` | ``Ctrl+` `` | attach the worktree's terminal tab (the one running there, started if it is not) |
 
-Set them in `settings.user.toml`, table `[shortcuts]`: modifiers (`Ctrl`, `Alt`, `Shift`, `Meta`) and one key
-joined by `+` (`"Ctrl+Shift+K"`, `"F6"`); `""` removes one. Letters and digits match the physical key, so Alt+M
-works on a Mac. Read when the page loads: reload after a change. Shortcuts are ignored while a dialog is open.
+Worktree → **Shortcuts** opens the page that edits them: one field per action, one row per worktree shortcut, an
+add row at the end. Each change is written to `settings.user.toml` (tables `[shortcuts]` and `[worktree_shortcuts]`)
+at once and the keys follow at once — no reload. A combination is modifiers (`Ctrl`, `Alt`, `Shift`, `Meta`) and one
+key joined by `+` (`"Ctrl+Shift+K"`, `"F6"`); an empty field removes the shortcut, and an invalid one is refused
+with why. Letters and digits match the physical key, so Alt+M works on a Mac. Shortcuts are ignored while a dialog
+is open.
+
+Table `[worktree_shortcuts]` jumps straight to a worktree: `"Alt+P" = "git.frederico.me/editor"` makes Alt+P switch
+the picker to that worktree (named as the picker lists it; a worktree not under the current root only gets a
+notification). The combinations are spelled like the ones above. They live in `settings.user.toml` with the rest of
+the local settings — per installation, so changing the scanned root keeps them.
 
 
 A shortcut whose effect may not show on screen says what it did in a notification bar across the top, gone
@@ -294,6 +348,9 @@ bar (headed by the plugin's name). Worktree → Appearance → Notifications hid
   light-mode or the dark-mode one) and the Markdown preview.
 - **Preview side**: which side of a split view a preview is on — Right (the default) or Left. It applies to anything
   with a preview (today Markdown), at once, without a restart.
+- Worktree → **Code editor** opens a page listing the vendored CodeMirror addons (folding, search, bracket matching,
+  completion…), each with an on/off switch. The switches are kept in this browser (localStorage), not on the server;
+  flipping one applies to the open editors at once. Code folding is on by default (gutter markers, Ctrl-Q).
 - It also sets the editor's colour theme for each OS mode (any theme in either: Ludicrous Good Phone 7 and its
   light version are the defaults and match the skin, plus Gray, Solarized light and dark, Hacker, Borland and more) and
   the code font and size (editor and diffs), and the left panel's font and size (worktree picker, file tree).

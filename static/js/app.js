@@ -2,12 +2,13 @@
 // with other clients (the MCP client) and carrying out the tab commands they send.
 
 import { createActions } from './actions.js';
+import { addonRows, toggleWrap } from './addons.js';
 import * as api from './api.js';
 import { appearanceRows, filesNoticeOn, loadAppearance, setFilesNotice } from './appearance.js';
 import { createCommitBox } from './commit.js';
 import { ask, openModal } from './components/modal.js';
 import { element } from './dom.js';
-import { attachMenu, openMenuAt } from './components/menu.js';
+import { attachMenu, closeMenu, closePage, openMenuAt, setPagePanel } from './components/menu.js';
 import { toast } from './components/toast.js';
 import { createNotes } from './note.js';
 import { createViewPublisher, listenForCommands } from './share.js';
@@ -17,7 +18,9 @@ import { createTabs } from './tabs.js';
 import { createTree } from './tree.js';
 import { renderWorktreeInfo } from './worktreeinfo.js';
 import * as store from './store.js';
-import { blameView, diffAndEditorView, diffView, editorView, helpView, infoView, newFileView, noticeView, pageView, pluginsView, renderedView, withInfo } from './views.js';
+import { blameView, dataFileView, diffAndEditorView, diffView, editorView, helpView, infoView, newFileView, notesView, noticeView, pageView, pluginsView, renderedView, svgView, withInfo } from './views.js';
+import { shortcutsView } from './shortcutspage.js';
+import { termView } from './term.js';
 
 const picker = document.getElementById('worktree');
 const filesView = document.getElementById('files-view');
@@ -59,6 +62,19 @@ function showFilesView() {
   }
 }
 
+// The mode pivot on the action screen switches the view on click, as the Files menu or the shortcut does.
+for (const span of document.querySelectorAll('#mode-pivot [data-view]')) {
+  span.setAttribute('role', 'button');
+  span.tabIndex = 0;
+  span.addEventListener('click', () => { if (span.dataset.view !== tree.view()) switchTreeView(span.dataset.view); });
+  span.addEventListener('keydown', (event) => {
+    if ((event.key === 'Enter' || event.key === ' ') && span.dataset.view !== tree.view()) {
+      event.preventDefault();
+      switchTreeView(span.dataset.view);
+    }
+  });
+}
+
 // A switch the user asked for (menu or Alt+M): a notification says it, unless turned off.
 async function switchTreeView(view) {
   await setTreeView(view);
@@ -74,6 +90,17 @@ async function setTreeView(view) {
 
 const publisher = createViewPublisher({ worktree: () => worktree, tabs });
 const notes = createNotes({ worktree: () => worktree, activeTab: () => tabs.get(tabs.activeId()) });
+
+// The worktree's terminal: one per worktree — spawn attaches to the running one, else starts a shell.
+async function showTerminal() {
+  try {
+    const { id } = await api.spawnTerm(worktree);
+    openTab('term', String(id));
+  } catch (error) {
+    toast('terminal', `could not start a shell: ${error.message}`);
+  }
+}
+
 const actions = createActions({
   worktree: () => worktree,
   lastFolder: () => expanded[expanded.length - 1] ?? '',
@@ -81,6 +108,7 @@ const actions = createActions({
     newFiles += 1;
     openTab('new', String(newFiles));
   },
+  openTerminal: showTerminal,
   refresh: () => refresh(),
   note: () => notes.add(),
 });
@@ -88,8 +116,8 @@ const actions = createActions({
 function remember() {
   if (!worktree || switching) return;
   publisher.schedule();
-  // New files are not on disk yet, and the help, plugins and appearance pages are not the worktree's: nothing to reopen.
-  const open = tabs.openIds().filter((id) => !id.startsWith('new:') && !id.startsWith('help:') && !id.startsWith('plugins:') && !id.startsWith('appearance:'));
+  // New files are not on disk yet: nothing to reopen.
+  const open = tabs.openIds().filter((id) => !id.startsWith('new:'));
   const active = open.includes(tabs.activeId()) ? tabs.activeId() : null;
   store.rememberWorktreeState(worktree, { expanded, tabs: open, active });
 }
@@ -99,6 +127,10 @@ async function buildView(kind, path, tab) {
   if (kind === 'help') return helpView();
   if (kind === 'plugins') return pluginsView(loadPlugins, togglePlugin);
   if (kind === 'appearance') return pageView('Appearance', await appearanceRows());
+  if (kind === 'codeeditor') return pageView('Code editor', addonRows());
+  if (kind === 'shortcuts') return shortcutsView();
+  if (kind === 'notes') return notesView(() => api.listNotes(worktree), () => notes.add({ onWorktree: true }), (note) => notes.edit(note));
+  if (kind === 'term') return termView(path);
   if (kind === 'diff') {
     return diffAndEditorView(
       path,
@@ -107,15 +139,28 @@ async function buildView(kind, path, tab) {
       async () => blameView((await api.fileBlame(worktree, path)).lines, path),
     );
   }
-  return withInfo(await fileView(path, tab), async () => infoView(await api.fileInformation(worktree, path)));
+  // A view that cycles through its own views (svg, a tabled binary) already has an info view in the cycle.
+  const inner = await fileView(path, tab);
+  return inner.ownInfo ? inner : withInfo(inner, async () => infoView(await api.fileInformation(worktree, path)));
 }
 
 async function fileView(path, tab) {
   const file = await api.readFile(worktree, path);
   if (file.kind === 'text') {
+    // An svg is text that also renders: preview first, then info, then the source (the editor, kept with changes).
+    if (path.toLowerCase().endsWith('.svg')) {
+      return svgView(
+        path,
+        () => renderedView(worktree, path, 'image/svg+xml'),
+        async () => infoView(await api.fileInformation(worktree, path)),
+        () => editorView(worktree, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on)),
+      );
+    }
     return editorView(worktree, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on));
   }
   if (file.kind === 'raw') return renderedView(worktree, path, file.type);
+  // A binary file a plugin tables (parquet): info, then the first rows as a table.
+  if (file.table) return dataFileView(worktree, path);
   return noticeView(`${path} is not shown here: ${file.reason}.`);
 }
 
@@ -251,14 +296,34 @@ async function offerOnCloseNew(path, tab) {
   return true;
 }
 
+const PAGE_TITLES = { help: 'Help', plugins: 'Plugins', appearance: 'Appearance', codeeditor: 'Code editor', shortcuts: 'Shortcuts', notes: 'Notes' };
+
+// A menu page (Plugins, Appearance, Code editor, Help) is not a tab: it opens as a page over the action screen,
+// on top of the menu that opened it; its back button, a click outside or Escape returns to that menu.
+async function showPage(kind) {
+  const view = await buildView(kind, '', {});
+  const back = element('button', { type: 'button', class: 'app-page-back', 'aria-label': 'Back', title: 'Back to the menu', text: '←' });
+  const panel = element('div', { class: 'app-page', role: 'dialog', 'aria-label': PAGE_TITLES[kind] },
+    element('header', { class: 'app-page-header' }, back),
+    element('div', { class: 'app-page-content' }, view.element));
+  // stopPropagation: this click must close only the page, not also the menu underneath (the document handler).
+  back.addEventListener('click', (event) => { event.stopPropagation(); closePage(); });
+  document.querySelector('.main').append(panel);
+  setPagePanel(panel);
+  view.onShow?.();
+  back.focus();
+}
+
 async function openTab(kind, path) {
+  closePage();
+  closeMenu();
   const id = `${kind}:${path}`;
   if (tabs.has(id)) {
     tabs.activate(id);
     return;
   }
-  const title = { new: `untitled-${path}`, help: 'Help', plugins: 'Plugins', appearance: 'Appearance' }[kind] ?? path.split('/').pop();
-  const tab = { id, title, kindLabel: ['file', 'help', 'plugins', 'appearance'].includes(kind) ? '' : kind };
+  const title = kind === 'new' ? `untitled-${path}` : kind === 'term' ? 'terminal' : path.split('/').pop();
+  const tab = { id, title, kindLabel: kind === 'file' ? '' : kind };
   if (kind === 'diff') tab.beforeClose = () => offerOnClose(path, tab);
   if (kind === 'file') tab.beforeClose = () => offerOnCloseNew(path, tab);
   try {
@@ -274,10 +339,23 @@ async function refreshStatus() {
   changeCount = status.changes.length;
   showFilesView();
   lastChanges = status.changes;
-  commitBox.show(status.changes);
+  commitBox.show(status.changes, tree.view());
   actions.renderScreen(document.getElementById('actions'), status.changes, tree.view());
   showWorktreeInfo();
   return status.changes;
+}
+
+// A [worktree_shortcuts] combination from the settings: switch the picker to that worktree when it is under the
+// root; otherwise the notification says there is no such worktree.
+async function switchToWorktree(name) {
+  if ([...picker.options].some((option) => option.value === name)) {
+    if (picker.value !== name) {
+      picker.value = name;  // as the picker's own change does: showWorktree reads the app state, not the DOM
+      await showWorktree(name);
+    }
+  } else {
+    toast('shortcut', `no worktree "${name}" under the root`);
+  }
 }
 
 async function showWorktree(name) {
@@ -330,9 +408,15 @@ function fillPicker(worktrees, selected) {
 }
 
 async function rescan() {
+  const before = [...picker.options].map((option) => option.value);
   const { worktrees } = await api.listWorktrees(true);
   fillPicker(worktrees, worktree);
   if (picker.value !== worktree) await showWorktree(picker.value);
+  const added = worktrees.filter((name) => !before.includes(name));
+  const gone = before.filter((name) => !worktrees.includes(name));
+  toast('rescan', `${worktrees.length} worktrees found`
+    + (added.length ? `, new: ${added.join(', ')}` : '')
+    + (gone.length ? `, gone: ${gone.join(', ')}` : ''));
 }
 
 // The information panel beside the actions; what it shows depends on the mode (the tree's view).
@@ -414,12 +498,18 @@ async function start() {
       description: 'Choose another folder whose git checkouts become the worktrees. Kept in settings.user.toml.' },
     { label: 'Rescan the root for checkouts', run: rescan,
       description: 'Search the root folder again for git checkouts, so a clone or a worktree made since the start appears in the picker.' },
-    { label: worktreeTitle.classList.contains('alert') ? 'Plugins (not all working)' : 'Plugins', run: () => openTab('plugins', ''),
+    { label: worktreeTitle.classList.contains('alert') ? 'Plugins (not all working)' : 'Plugins', page: true, run: () => showPage('plugins'),
       description: 'Every plugin, on or off, whether it works, what it does, and their log.' },
-    { label: 'Appearance', run: () => openTab('appearance', ''),
+    { label: 'Appearance', page: true, run: () => showPage('appearance'),
       description: 'Skin, light or dark, editor themes, fonts and notifications. Each change applies at once.' },
+    { label: 'Code editor', page: true, run: () => showPage('codeeditor'),
+      description: 'The vendored CodeMirror addons, each with an on/off switch kept in this browser; a change applies to the open editors at once.' },
+    { label: 'Shortcuts', page: true, run: () => showPage('shortcuts'),
+      description: 'The [shortcuts] and [worktree_shortcuts] tables of settings.user.toml; each change is saved and the keys follow at once.' },
+    { label: 'Notes', page: true, run: () => showPage('notes'),
+      description: 'Every LLM note on this worktree, oldest first; click one to edit or delete it, the button leaves a new one.' },
     '-',
-    { label: 'Help', run: () => openTab('help', ''),
+    { label: 'Help', page: true, run: () => showPage('help'),
       description: 'How everything works, and the other documents: quickstart, plugins, design, guidelines.' },
   ]);
   attachMenu(document.getElementById('files-title'), () => [
@@ -451,7 +541,14 @@ async function start() {
     cycle_tab: () => tabs.cycleActive(),
     llm_note: () => (tabs.activeId() ? notes.add() : notes.add({ onWorktree: true })),
     stage_close: stageAndClose,
-  });
+    term_wrap: () => {
+      const tab = tabs.get(tabs.activeId());
+      if (!tab?.toggleWrap) return;
+      toast('terminal', `word wrap ${tab.toggleWrap() ? 'on' : 'off'}`);
+    },
+    editor_wrap: () => toast('editor', `word wrap ${toggleWrap() ? 'on' : 'off'}`),
+    term_show: showTerminal,
+  }, switchToWorktree);
   listenForCommands(runCommand);
 }
 

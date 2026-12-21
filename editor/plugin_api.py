@@ -8,6 +8,9 @@ A plugin is a module whose function names are its subscriptions; the editor call
     def check(api) -> str | None              # at start: why the plugin cannot run (None: it can)
     def before_save(file, text, api) -> Verdict | None   # hook: refuse the save, or replace the text
     def file_info(file, api) -> Section | list[Section] | None   # hook: what the plugin knows of the file
+    def table(file, limit, api) -> dict | None            # hook: the file's first `limit` rows as a table for a
+                                              # tab's data view: {columns: [{name, type}], rows: [[value]],
+                                              # total: int, note: str}; GET /api/table asks for it
     def actions(file, api) -> list[tuple[str, str]]       # hook: (name, label) offered in the selection menu
     def run_action(name, file, text, lines, api) -> Verdict | None   # hook: the action on the unsaved text;
                                               # lines: (first, last) selected, 1-based; Verdict.text replaces it

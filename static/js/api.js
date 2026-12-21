@@ -27,7 +27,7 @@ async function call(method, path, params, body) {
 export const listWorktrees = (refresh = false) => call('GET', '/api/worktrees', refresh ? { refresh: '1' } : {});
 export const listFolder = (worktree, path) => call('GET', '/api/tree', { w: worktree, path });
 export const gitStatus = (worktree) => call('GET', '/api/status', { w: worktree });
-export const readFile = (worktree, path) => call('GET', '/api/file', { w: worktree, path });
+export const readFile = (worktree, path, text = false) => call('GET', '/api/file', { w: worktree, path, ...(text ? { text: '1' } : {}) });
 export const saveFile = (worktree, path, text, version) => call('PUT', '/api/file', { w: worktree, path }, { text, version });
 export const fileDiff = (worktree, path) => call('GET', '/api/diff', { w: worktree, path });
 export const stageFile = (worktree, path) => call('PUT', '/api/stage', { w: worktree, path });
@@ -57,6 +57,16 @@ export const setPlugin = (name, enabled) => call('PUT', '/api/plugins', {}, { na
 export const getAppearance = () => call('GET', '/api/appearance', {});
 export const setAppearance = (changes) => call('PUT', '/api/appearance', {}, changes);
 export const getShortcuts = () => call('GET', '/api/shortcuts', {});
+// Written by the Shortcuts page into settings.user.toml: one [shortcuts] key, one [worktree_shortcuts] key.
+export const putShortcut = (action, shortcut) => call('PUT', '/api/shortcut', {}, { action, shortcut });
+export const putWorktreeShortcut = (combination, name, old) => call('PUT', '/api/worktree-shortcut', {}, { combination, name, old });
+// The worktree's terminal: one per worktree — spawn attaches to the running one, else starts a shell in a PTY.
+// It outlives its tab (closing the tab only detaches). Input and output are base64; output is a long poll.
+export const spawnTerm = (worktree) => call('PUT', '/api/term', {}, { worktree });
+export const termInfo = (id) => call('GET', '/api/term/info', { id });
+export const termInput = (id, data) => call('PUT', '/api/term/input', {}, { id, data });
+export const termOutput = (id, after) => call('GET', '/api/term/output', { id, after });
+export const termResize = (id, cols, rows) => call('PUT', '/api/term/resize', {}, { id, cols, rows });
 // The first run: whether settings.user.toml exists, the folders to choose from, and the choice.
 export const getSetup = () => call('GET', '/api/setup', {});
 export const setupFolders = (path) => call('GET', '/api/setup/folders', { path });
@@ -65,6 +75,8 @@ export const saveSetup = (root) => call('PUT', '/api/setup', {}, { root });
 export const changeRoot = (root) => call('PUT', '/api/root', {}, { root });
 export const fileBlame = (worktree, path) => call('GET', '/api/blame', { w: worktree, path });
 export const fileInformation = (worktree, path) => call('GET', '/api/file-info', { w: worktree, path });
+// A tabled file's first rows (parquet): the data view of its tab.
+export const fileTable = (worktree, path, limit = 200) => call('GET', '/api/table', { w: worktree, path, limit });
 export const listActions = (worktree, path) => call('GET', '/api/actions', { w: worktree, path });
 export const runAction = (worktree, path, body) => call('PUT', '/api/action', { w: worktree, path }, body);
 

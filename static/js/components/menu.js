@@ -1,7 +1,8 @@
-// A section title's menu opens as a page over the right column (its name as the heading, the items as a list, and
-// beside them the description of the item under the pointer or the focus); a menu at a point (a right-click) stays
-// small, beside the pointer. An entry with `toggle` (true or false) is a switch: it stays open and flips in place. The items are read each time it opens, so a
-// check mark always shows the current choice. A choice, a click outside the items or Escape closes it.
+// A section title's menu opens as a page over the right column (its name as the heading with a back button, the
+// items as a list, and beside them the description of the item under the pointer or the focus); a menu at a point
+// (a right-click) stays small, beside the pointer. An entry with `toggle` (true or false) is a switch: it stays
+// open and flips in place. The items are read each time it opens, so a check mark always shows the current choice.
+// A choice or Escape closes a page menu; its back button (←) closes it too — a click outside does not.
 
 import { element } from '../dom.js';
 
@@ -13,6 +14,19 @@ function close() {
   openMenu.title?.setAttribute('aria-expanded', 'false');
   openMenu = null;
 }
+
+// An app page (Plugins, Appearance, …) can sit on top of a menu page: while one is open, a click outside it
+// closes the page and reveals the menu again; Escape does the same before the menu itself closes (its own back
+// button or Escape closes the menu).
+let pagePanel = null;
+export function setPagePanel(panel) { pagePanel = panel; }
+export function closePage() {
+  if (!pagePanel) return false;
+  pagePanel.remove();
+  pagePanel = null;
+  return true;
+}
+export { close as closeMenu };
 
 // A switch entry: its state said in words beside the track; a click flips it and keeps the page open.
 function toggleButton(entry) {
@@ -31,7 +45,8 @@ function toggleButton(entry) {
   return button;
 }
 
-function itemButton({ label, checked, run }) {
+function itemButton(entry) {
+  const { label, checked, run } = entry;
   const role = checked === undefined ? 'menuitem' : 'menuitemradio';
   const button = element(
     'button',
@@ -40,14 +55,17 @@ function itemButton({ label, checked, run }) {
     element('span', { text: label }),
   );
   if (checked !== undefined) button.setAttribute('aria-checked', String(checked));
-  button.addEventListener('click', () => {
-    close();
+  button.addEventListener('click', (event) => {
+    if (entry.page) event.stopPropagation();  // opens a page on top; this click must not reach the document
+    // handler after the page is set, or it would close the page again right away
+    else close();
     run();
   });
   return button;
 }
 
-// The page form: over the right column, headed by the title's own name (its first text, without counts).
+// The page form: over the right column, headed by a back button and the title's own name (its first text, without
+// counts); the back button (or Escape) closes it — a click outside leaves it open.
 function openPage(title, entries, subtitle = '') {
   const name = [...title.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent.trim() || title.textContent.trim();
   const list = element('div', { class: 'menu-page-items', role: 'menu', 'aria-label': name });
@@ -65,12 +83,15 @@ function openPage(title, entries, subtitle = '') {
     button.addEventListener('focus', describe);
     list.append(button);
   }
-  const panel = element('div', { class: 'menu-page' }, element('h2', { class: 'menu-page-title', text: name }),
+  const back = element('button', { type: 'button', class: 'app-page-back', 'aria-label': 'Back', title: 'Back to the action screen', text: '←' });
+  back.addEventListener('click', (event) => {
+    event.stopPropagation();
+    close();
+    title.focus();
+  });
+  const panel = element('div', { class: 'menu-page' }, element('header', { class: 'menu-page-header' }, back, element('h2', { class: 'menu-page-title', text: name })),
     subtitle ? element('p', { class: 'menu-page-subtitle', text: subtitle }) : '',
     element('div', { class: 'menu-page-body' }, list, about));
-  panel.addEventListener('click', (event) => {
-    if (!list.contains(event.target) || event.target === list) close();
-  });
   (document.querySelector('.main') ?? document.body).append(panel);
   title.setAttribute('aria-expanded', 'true');
   openMenu = { title, panel };
@@ -104,6 +125,7 @@ export function attachMenu(title, items, subtitle = () => '') {
   title.setAttribute('aria-expanded', 'false');
   title.addEventListener('click', (event) => {
     event.stopPropagation();
+    closePage();
     const wasMine = openMenu?.title === title;
     close();
     if (wasMine) return;
@@ -112,10 +134,23 @@ export function attachMenu(title, items, subtitle = () => '') {
 }
 
 document.addEventListener('click', (event) => {
-  if (openMenu && !openMenu.panel.contains(event.target)) close();
+  if (event.target.closest('.modal')) return;  // a dialog on top of a page is not a click "outside" it
+  // composedPath, not contains: a handler may remove its own target mid-dispatch (a re-render), and the
+  // detached target would read as "outside" and close the page the click was inside of.
+  const path = event.composedPath();
+  if (pagePanel) {
+    if (!path.includes(pagePanel)) closePage();  // back to the menu underneath
+    return;
+  }
+  // A page menu (a section title's) stays open on a click outside — its back button or Escape closes it. Only a
+  // menu at a point (a right-click) closes on a click outside.
+  if (openMenu && !openMenu.title && !path.includes(openMenu.panel)) close();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !openMenu) return;
+  if (event.key !== 'Escape') return;
+  if (document.querySelector('.modal[open]')) return;  // an open dialog takes Escape first, and closes itself
+  if (closePage()) return;  // the first Escape closes a page on top; the menu stays
+  if (!openMenu) return;
   const { title } = openMenu;
   close();
   title?.focus();

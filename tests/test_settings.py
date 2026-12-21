@@ -40,7 +40,21 @@ class ShortcutsTest(unittest.TestCase):
             user = Path(folder) / 'settings.user.toml'
             user.write_text('[shortcuts]\nmode = "Ctrl+Shift+K"\nclose_tab = "Alt+Wat"\nllm_note = ""\nnope = "F1"\n')
             found = shortcuts.read(SETTINGS_FILE, user)
-        self.assertEqual(found, {'mode': 'Ctrl+Shift+K', 'close_tab': '', 'cycle_tab': 'Alt+T', 'llm_note': '', 'stage_close': 'Alt+A'})
+        self.assertEqual(found, {'mode': 'Ctrl+Shift+K', 'close_tab': '', 'cycle_tab': 'Alt+T', 'llm_note': '', 'stage_close': 'Alt+A', 'term_wrap': 'Alt+R', 'editor_wrap': 'Alt+L', 'term_show': 'Ctrl+`'})
+
+    def test_worktree_shortcuts_come_from_the_table_valid_ones_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text('[worktree_shortcuts]\n"Alt+1" = "main repo"\n"Alt+Wat" = "bad key"\n"Alt+P" = ""\n"Alt+N" = 5\n"Ctrl+Alt+D" = "other"\n')
+            found = shortcuts.read_worktree_shortcuts(SETTINGS_FILE, user)
+        self.assertEqual(found, {'Alt+1': 'main repo', 'Ctrl+Alt+D': 'other'})
+        # the shipped settings.toml carries examples as comments only: no defaults
+        self.assertEqual(shortcuts.read_worktree_shortcuts(SETTINGS_FILE, Path('/nonexistent/user.toml')), {})
+        # and the API answers them beside the actions
+        ctx = Context(settings=None, worktrees=Worktrees(None, 3, frozenset()))
+        answer = api.get_shortcuts(ctx, {})
+        self.assertIn('worktree_shortcuts', answer)
+        self.assertEqual(set(answer['actions']), set(answer['shortcuts']))
 
 
 
@@ -211,6 +225,59 @@ class AppearanceTest(unittest.TestCase):
                 appearance.write({'preview_side': 'top'}, SETTINGS_FILE, user)
         css = (Path(SETTINGS_FILE).parent / 'static' / 'app.css').read_text()
         self.assertIn('html[data-preview-side="left"]', css)
+
+class ShortcutSettingsWriteTest(unittest.TestCase):
+    def test_write_table_key_sets_replaces_and_removes_keeping_the_rest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text('# mine\nroot = "~"\n\n[shortcuts]\n# keep me\nmode = "Alt+X"\n\n[worktree_shortcuts]\n"Alt+1" = "a"\n')
+            settings_module.write_table_key('shortcuts', 'mode', '"Ctrl+K"', user)       # quoted or not, found
+            settings_module.write_table_key('shortcuts', 'llm_note', '""', user)          # new key in the table
+            settings_module.write_table_key('worktree_shortcuts', 'Alt+1', None, user)     # removed
+            settings_module.write_table_key('worktree_shortcuts', 'Alt+P', '"main"', user)
+            text = user.read_text()
+            self.assertIn('# keep me', text)
+            self.assertIn('"mode" = "Ctrl+K"', text)
+            self.assertIn('"llm_note" = ""', text)
+            self.assertNotIn('Alt+1', text)
+            self.assertIn('"Alt+P" = "main"', text)
+            self.assertIn('root = "~"', text)
+
+    def test_write_table_key_appends_the_table_when_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text('root = "~"\n\n[plugins]\nenabled = []\n')
+            settings_module.write_table_key('worktree_shortcuts', 'Alt+P', '"main"', user)
+            self.assertEqual(user.read_text(), 'root = "~"\n\n[plugins]\nenabled = []\n\n[worktree_shortcuts]\n"Alt+P" = "main"\n')
+            settings_module.write_table_key('worktree_shortcuts', 'Alt+P', None, user)
+            self.assertEqual(user.read_text(), 'root = "~"\n\n[plugins]\nenabled = []\n\n[worktree_shortcuts]\n')
+
+    def test_the_shortcut_endpoints_write_the_user_file_and_refuse_bad_values(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text(f'root = "{folder}"\n')
+            ctx = Context(settings=None, worktrees=Worktrees(None, 3, frozenset()))
+            with unittest.mock.patch.object(settings_module, 'USER_SETTINGS_FILE', user):
+                api.put_shortcut(ctx, {}, {'action': 'mode', 'shortcut': 'Ctrl+K'})
+                self.assertIn('"mode" = "Ctrl+K"', user.read_text())
+                api.put_shortcut(ctx, {}, {'action': 'mode', 'shortcut': ''})
+                self.assertIn('"mode" = ""', user.read_text())
+                with self.assertRaises(ValueError):
+                    api.put_shortcut(ctx, {}, {'action': 'mode', 'shortcut': 'not a key'})
+                with self.assertRaises(ValueError):
+                    api.put_shortcut(ctx, {}, {'action': 'bogus', 'shortcut': 'F1'})
+                api.put_worktree_shortcut(ctx, {}, {'combination': 'Alt+P', 'name': 'main repo'})
+                self.assertIn('"Alt+P" = "main repo"', user.read_text())
+                api.put_worktree_shortcut(ctx, {}, {'combination': 'Alt+Q', 'name': 'other', 'old': 'Alt+P'})
+                text = user.read_text()
+                self.assertNotIn('"Alt+P"', text)
+                self.assertIn('"Alt+Q" = "other"', text)
+                api.put_worktree_shortcut(ctx, {}, {'combination': '', 'name': '', 'old': 'Alt+Q'})
+                self.assertNotIn('Alt+Q', user.read_text())
+                with self.assertRaises(ValueError):
+                    api.put_worktree_shortcut(ctx, {}, {'combination': 'nope', 'name': 'x'})
+            self.assertEqual(shortcuts.read_worktree_shortcuts(SETTINGS_FILE, user), {})
+
 
 if __name__ == '__main__':
     unittest.main()

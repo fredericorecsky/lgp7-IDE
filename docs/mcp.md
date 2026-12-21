@@ -27,8 +27,8 @@ note once handled. The user reviews the result in the IDE, leaves new notes, and
 - **Better context.** A note is tied to lines, a file and a worktree, and the model also sees what the user has open
   and selected. "This" in a request has a precise meaning.
 - **A place to put context.** Notes wait in the IDE until the model reads and clears them, so remarks can be
-  collected over a reading session and handed over at once. They are kept in memory only, the latest 200: a restart
-  of the IDE discards them.
+  collected over a reading session and handed over at once. They are kept in the IDE's own database file (the latest
+  200): a restart of the IDE keeps them.
 
 ## What the model can and cannot do
 
@@ -52,7 +52,7 @@ on files through its harness's own tools; the IDE is where the human reads, revi
 | `list_notes`, `clear_notes` | the notes left for the model, oldest first; clearing them once handled |
 | `plugin_problems` | the plugins' problems (line, column, message, severity, plugin), from the last save or the unsaved text |
 | `plugin_status` | each enabled plugin: ok, unavailable or failing, and why |
-| `worktree_info` | branch, upstream (ahead and behind as last fetched), last commits, pull request |
+| `worktree_info` | kind (main, linked or plain folder) and the main worktree for a linked one, branch, upstream (ahead and behind as last fetched), last commits, pull request, the commit identity (user) |
 | `list_worktrees`, `list_folder` | the worktrees the IDE knows; one folder's entries |
 | `git_status`, `file_diff` | a worktree's changed files; one file against HEAD |
 | `read_file` | a text file as saved, with line numbers, whole or a range |
@@ -117,6 +117,8 @@ The token outlives restarts, so a client is set up once. Replace it when it may 
    *this returns early on an empty list: intended?* On a failing test: *start here*.
 2. In the harness: *read my notes in the IDE and handle them*.
 3. The model calls `list_notes`, then `read_file` or `file_diff` around each quote, maybe `editor_view` and
-   `plugin_problems`, makes its changes with its own tools, and calls `clear_notes`.
+   `plugin_problems`, makes its changes with its own tools, and calls `clear_notes` for the handled notes in the
+   same turn. This protocol is also stated by the server itself: in the `instructions` sent on `initialize` and in
+   the `list_notes`/`clear_notes` tool descriptions — a note that was read must never be left uncleared.
 4. The changed files show in the IDE's *Changed only* view. The user reviews each diff, stages it with **Alt+A**,
    leaves a note where something is still off, and asks again.

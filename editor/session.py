@@ -1,10 +1,12 @@
-"""What clients share through the server, in memory only (never on disk; gone when the editor stops).
+"""What clients share through the server.
 
 - The view: the UI publishes its worktree, open tabs, active tab, selection and the text of tabs with unsaved
-  changes, replacing what it published before. Other clients (the MCP client) read it.
+  changes, replacing what it published before. Other clients (the MCP client) read it. In memory only: gone when the
+  editor stops.
 - Notes: the user leaves a note on lines of a file, a file or the worktree for another client to read, and may edit
-  or delete it; that client clears it. Every change tells the UI (a 'notes' command).
-- Commands: another client asks the UI to open or close a tab; the UI waits for them (long poll).
+  or delete it; that client clears it. Every change tells the UI (a 'notes' command). Kept in the installation's
+  database (editor/db.py), so a restart keeps them; without a store they stay in memory only.
+- Commands: another client asks the UI to open or close a tab; the UI waits for them (long poll). In memory only.
 """
 
 import itertools
@@ -17,12 +19,15 @@ MAX_NOTES = 200
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, store=None):
+        """store: an editor.db.Store, when the notes should survive a restart (loaded here, written on every
+        change, all under this lock). Without one the notes are memory only."""
         self._lock = threading.Condition()
         self._view: dict | None = None
         self._view_at: float | None = None
-        self._notes: list[dict] = []
-        self._note_ids = itertools.count(1)
+        self._store = store
+        self._notes: list[dict] = store.load_notes(MAX_NOTES) if store else []
+        self._note_ids = itertools.count(store.max_id() + 1 if store else 1)
         self._commands: list[dict] = []
         self._command_seq = 0
 
@@ -45,7 +50,10 @@ class Session:
     def add_note(self, note: dict) -> int:
         with self._lock:
             note_id = next(self._note_ids)
-            self._notes.append({'id': note_id, 'at': time.strftime('%Y-%m-%d %H:%M:%S'), **note})
+            full = {'id': note_id, 'at': time.strftime('%Y-%m-%d %H:%M:%S'), **note}
+            if self._store:
+                self._store.insert_note(full, MAX_NOTES)
+            self._notes.append(full)
             del self._notes[:-MAX_NOTES]
             self.send_command({'action': 'notes'})
             return note_id
@@ -57,6 +65,8 @@ class Session:
             if note is None:
                 raise KeyError(f'no note {note_id}')
             note['text'] = text
+            if self._store:
+                self._store.update_note(note_id, text)
             self.send_command({'action': 'notes'})
 
     def notes(self) -> list[dict]:
@@ -70,6 +80,8 @@ class Session:
             self._notes = [] if ids is None else [note for note in self._notes if note['id'] not in set(ids)]
             removed = before - len(self._notes)
             if removed:
+                if self._store:
+                    self._store.delete_notes(ids)
                 self.send_command({'action': 'notes'})
             return removed
 

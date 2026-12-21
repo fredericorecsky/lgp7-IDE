@@ -24,11 +24,14 @@ enabled = [
     "python_syntax", "json_files", "xml_files", "csv_files", "makefile", "web",
     "images", "pdf", "archives", "numpy_files", "parquet",
     "certificates", "ssh_keys", "terraform", "terraform_plan", "dockerfile", "compose",
+    "golang", "c_cpp", "lua", "helm", "k8s_yaml", "kotlin", "android",
 ]
 # Shipped too, off until set up (add them to `enabled` in settings.user.toml):
 #   "ruff", "sql", "yaml_lint": need the plugins' venv (make plugins-venv) and their [plugins.<name>] path below;
 #   "dependencies": asks PyPI's public API about the packages of requirements files (network);
 #   "github": the pull request of a branch, through an installed and logged-in `gh` (network).
+# The syntax plugins above need their tool installed (gofmt, gcc/clang, luac, helm, kubectl, kotlinc); without it
+# the plugin says so in Worktree → Plugins and never runs. android needs nothing (it only reads the files).
 # Seconds a hook may run before it is skipped and its plugin marked failing. The save goes on without it.
 hook_timeout_sec = 10
 
@@ -66,7 +69,8 @@ panel_font_size = 13
 
 [shortcuts]
 # Keyboard shortcuts: modifiers (Ctrl, Alt, Shift, Meta) and one key, joined by '+'; "" leaves an action without
-# one. Letters and digits match the physical key (Alt+M works on a Mac). Applies on the next page load.
+# one. Letters and digits match the physical key (Alt+M works on a Mac). Set from Worktree → Shortcuts, which writes
+# settings.user.toml; the keys follow at once.
 # Switch between regular mode (All files) and change mode (Changed only).
 mode = "Alt+M"
 # Close the active tab, as its × does.
@@ -78,3 +82,19 @@ llm_note = "Alt+N"
 # Change mode: stage the active tab's file (git add; unsaved edits saved first), close it, and open the next file
 # with unstaged changes, to review them one by one. A for accept.
 stage_close = "Alt+A"
+# Toggle word wrap in the active terminal tab. R for wrap.
+term_wrap = "Alt+R"
+# Toggle word wrap (CodeMirror's lineWrapping) in the text editors; kept in the browser. L for lines.
+editor_wrap = "Alt+L"
+# Attach the worktree's terminal tab: the one already running there (closing a tab only detaches), else a new
+# shell in the worktree. One terminal per worktree; run tmux inside it for more.
+term_show = "Ctrl+`"
+
+[worktree_shortcuts]
+# A key combination switches the picker straight to the worktree named as the picker lists it. The key is spelled as
+# in [shortcuts] above (modifiers + one key). Edited on the same page (Worktree → Shortcuts), which writes
+# settings.user.toml. Examples — set yours in settings.user.toml:
+# "Alt+1" = "git.frederico.me/editor"    # Alt+1 opens the principal checkout
+# "Alt+P" = "git.frederico.me/editor"    # P for principal
+# An invalid combination is ignored; a worktree not under the current root only gets a notification. These live in
+# settings.user.toml with the rest of the local settings: per installation, so changing the scanned root keeps them.

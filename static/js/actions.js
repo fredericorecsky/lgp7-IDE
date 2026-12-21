@@ -11,7 +11,8 @@ import { askDelete, askPath } from './pathpicker.js';
 const unstagedTracked = ({ code }) => code !== '??' && code[1] !== ' ';
 const unstaged = ({ code }) => code === '??' || code[1] !== ' ';
 
-// deps: worktree(), lastFolder(), openNewFile(), refresh(), note() (an LLM note on the active tab's selection).
+// deps: worktree(), lastFolder(), openNewFile(), openTerminal(), refresh(), note() (an LLM note on the active
+// tab's selection).
 export function createActions(deps) {
   async function newFolder() {
     const path = await askPath(deps.worktree(), deps.lastFolder(), '', 'folder');
@@ -45,7 +46,8 @@ export function createActions(deps) {
     await deps.refresh();
   }
 
-  // The empty side; changes: the worktree's git status, view: the tree's ('all' or 'changed').
+  // The empty side; changes: the worktree's git status, view: the tree's ('all' or 'changed'). The file operations
+  // first, the Terminal last (it is not about files).
   const screen = [
     { label: 'New file', available: () => true, run: deps.openNewFile },
     { label: 'New folder', available: () => true, run: newFolder },
@@ -58,14 +60,20 @@ export function createActions(deps) {
     {
       label: 'Stage tracked changes',
       title: 'git add -u: edits and removals of tracked files; new files stay out',
-      available: (changes) => changes.some(unstagedTracked),
+      available: (changes, view) => view === 'changed' && changes.some(unstagedTracked),
       run: () => stage(stageTracked),
     },
     {
       label: 'Stage all (with new files)',
       title: 'git add --all: edits, removals and new files; ignored files stay out',
-      available: (changes) => changes.some(unstaged),
+      available: (changes, view) => view === 'changed' && changes.some(unstaged),
       run: () => stage(stageAll),
+    },
+    {
+      label: 'Terminal',
+      title: 'A shell in the worktree, in a terminal tab (xterm.js; tmux works in it; closing the tab only detaches it)',
+      available: () => true,
+      run: deps.openTerminal,
     },
   ];
 

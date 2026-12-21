@@ -147,6 +147,20 @@ class Plugins:
             found += [{'plugin': plugin.name, 'title': s.title, 'rows': [list(row) for row in s.rows], 'text': s.text} for s in sections]
         return found
 
+    def offers_table(self, file: FileInfo) -> bool:
+        """Whether an active plugin can table this file (GET /api/file says so, so a tab can cycle to a data view)."""
+        return any(getattr(plugin.module, 'table', None) for plugin in self._active(file))
+
+    def table(self, file: FileInfo, limit: int) -> dict:
+        """The first active plugin with a table hook answers: {columns: [{name, type}], rows, total, note}."""
+        for plugin in self._active(file):
+            hook = getattr(plugin.module, 'table', None)
+            if hook:
+                answer = self._call(plugin, hook, file, limit)
+                if answer:
+                    return answer
+        raise KeyError(f'no plugin tables {file.path}')
+
     def actions(self, file: FileInfo) -> list[dict]:
         """The actions plugins offer for the file's selection menu: [{plugin, name, label}]."""
         found = []

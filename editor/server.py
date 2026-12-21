@@ -11,11 +11,13 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from editor import api, mcp
+from editor.db import Store
 from editor.files import NotText, VersionConflict
 from editor.git import GitError
 from editor.paths import PathRefused, resolve_in
 from editor.plugins import Plugins
 from editor.session import Session
+from editor.term import Terminals
 from editor.settings import HOST, PROJECT_DIR, Settings, configured, mcp_token
 from editor.worktrees import Worktrees
 
@@ -61,10 +63,14 @@ JSON_ROUTES = {
     ('GET', '/api/doc'): api.get_doc,
     ('GET', '/api/appearance'): api.get_appearance,
     ('GET', '/api/shortcuts'): api.get_shortcuts,
+    ('GET', '/api/term/output'): api.get_term_output,
+    ('GET', '/api/terms'): api.get_terms,
+    ('GET', '/api/term/info'): api.get_term_info,
     ('GET', '/api/setup'): api.get_setup,
     ('GET', '/api/setup/folders'): api.get_setup_folders,
     ('GET', '/api/blame'): api.get_blame,
     ('GET', '/api/file-info'): api.get_file_info,
+    ('GET', '/api/table'): api.get_table,
     ('GET', '/api/actions'): api.get_actions,
 }
 # Writes that carry a JSON body.
@@ -74,6 +80,12 @@ BODY_ROUTES = {
     ('PUT', '/api/changed'): api.put_changed,
     ('PUT', '/api/action'): api.put_action,
     ('PUT', '/api/appearance'): api.put_appearance,
+    ('PUT', '/api/shortcut'): api.put_shortcut,
+    ('PUT', '/api/worktree-shortcut'): api.put_worktree_shortcut,
+    ('PUT', '/api/term'): api.put_term,
+    ('PUT', '/api/term/input'): api.put_term_input,
+    ('PUT', '/api/term/resize'): api.put_term_resize,
+    ('PUT', '/api/term/kill'): api.put_term_kill,
     ('PUT', '/api/setup'): api.put_setup,
     ('PUT', '/api/plugins'): api.put_plugins,
     ('PUT', '/api/root'): api.put_root,
@@ -217,7 +229,7 @@ def serve(settings: Settings) -> None:
     # First run (no settings.user.toml): nothing is searched until the page's setup chooses a folder.
     root = settings.root if configured() else None
     worktrees = Worktrees(root, settings.max_depth, settings.exclude, settings.directories)
-    session = Session()
+    session = Session(store=Store())
 
     def on_change(file):
         # The UI learns it on its command channel and fetches what changed.
@@ -241,7 +253,11 @@ def serve(settings: Settings) -> None:
         settings.plugins, settings.plugin_settings, settings.hook_timeout_sec, on_change,
         on_handled=on_handled, on_worktree_change=on_worktree_change, on_notify=on_notify,
     )
-    Handler.context = api.Context(settings=settings, worktrees=worktrees, session=session, mcp_token=mcp_token(), plugins=plugins)
+    terms = Terminals()
+    Handler.context = api.Context(settings=settings, worktrees=worktrees, session=session, mcp_token=mcp_token(), plugins=plugins, terms=terms)
     server = ThreadingHTTPServer((HOST, settings.port), Handler)
     logger.info('editor on http://%s:%s, root %s, %d worktrees', HOST, settings.port, worktrees.root or '(first run: none yet)', len(worktrees.names))
-    server.serve_forever()
+    try:
+        server.serve_forever()
+    finally:
+        terms.close_all()

@@ -1,17 +1,20 @@
-"""Images: what PNG, GIF and JPEG files say about themselves, read with the standard library (nothing is decoded).
+"""Images: what PNG, GIF, JPEG, WebP and SVG files say about themselves, read with the standard library (nothing
+is decoded).
 
 PNG: size, depth, colour type, interlacing, resolution, animation, text chunks. WebP: size, lossy or lossless,
 alpha, animation, EXIF/ICC present. GIF: version, size, colours,
 frames, looping. JPEG: size, precision, components, progressive or not, JFIF density, and EXIF (camera, exposure,
-dates, orientation, GPS position). EXIF Artist and Copyright are left out: they name people.
+dates, orientation, GPS position). EXIF Artist and Copyright are left out: they name people. SVG: width, height,
+viewBox, the element counts, title and desc — parsed as XML, namespace-agnostic.
 Settings: max_bytes (default 50000000), the largest file read.
 """
 
 import struct
+import xml.etree.ElementTree as ET
 
 from editor.plugin_api import Section
 
-EXTENSIONS = {'png', 'gif', 'jpg', 'jpeg', 'webp'}
+EXTENSIONS = {'png', 'gif', 'jpg', 'jpeg', 'webp', 'svg'}
 
 PNG_COLOUR = {0: 'grayscale', 2: 'RGB', 3: 'indexed', 4: 'grayscale and alpha', 6: 'RGB and alpha'}
 ORIENTATION = {
@@ -37,7 +40,47 @@ def file_info(file, api):
         return _jpeg(data)
     if data[:4] == b'RIFF' and data[8:12] == b'WEBP':
         return _webp(data)
-    return Section('Image', [('Format', 'not a PNG, GIF, JPEG or WebP, whatever the extension')])
+    head = data.lstrip()[:4096]
+    if head.startswith(b'<svg') or (head.startswith(b'<?xml') and b'<svg' in head):
+        return _svg(data)
+    return Section('Image', [('Format', 'not a PNG, GIF, JPEG, WebP or SVG, whatever the extension')])
+
+
+def _local(tag):
+    return tag.rsplit('}', 1)[-1]
+
+
+def _svg(data):
+    """An SVG's facts from its XML: size attributes, viewBox, element counts, title/desc. Malformed XML: one row."""
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError as error:
+        return Section('SVG image', [('XML', f'not well-formed: {error}')])
+    if _local(root.tag) != 'svg':
+        return Section('SVG image', [('Root element', _local(root.tag))])
+    rows = []
+    size = lambda value: value if value and value not in ('none',) else None  # noqa: E731
+    width, height, viewBox = size(root.attrib.get('width')), size(root.attrib.get('height')), root.attrib.get('viewBox')
+    if width and height:
+        rows.append(('Size', f'{width} × {height}'))
+    if viewBox:
+        rows.append(('viewBox', viewBox))
+    counts = {}
+    title = desc = None
+    for element in root.iter():
+        name = _local(element.tag)
+        counts[name] = counts.get(name, 0) + 1
+        if name == 'title' and title is None and element.text:
+            title = element.text.strip()
+        if name == 'desc' and desc is None and element.text:
+            desc = element.text.strip()
+    shown = {name: count for name, count in sorted(counts.items(), key=lambda pair: -pair[1]) if name != 'svg'}
+    rows.append(('Elements', f"{sum(shown.values())}: " + ', '.join(f'{count} {name}' for name, count in list(shown.items())[:12])))
+    if title:
+        rows.append(('Title', title[:200]))
+    if desc:
+        rows.append(('Description', desc[:200]))
+    return Section('SVG image', rows)
 
 
 def _webp(data):

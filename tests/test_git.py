@@ -61,6 +61,14 @@ class GitTest(unittest.TestCase):
         self.assertEqual([commit['subject'] for commit in git.recent_commits(self.repo)], ['first'])
         self.assertIsNone(git.upstream(self.repo))
 
+    def test_identity_reads_author_and_committer_from_the_environment(self):
+        identity = {'GIT_AUTHOR_NAME': 'a', 'GIT_AUTHOR_EMAIL': 'a@x', 'GIT_COMMITTER_NAME': 'c', 'GIT_COMMITTER_EMAIL': 'c@x'}
+        with unittest.mock.patch.dict(git.GIT_ENV, identity):
+            self.assertEqual(
+                git.identity(self.repo),
+                {'author': {'name': 'a', 'email': 'a@x'}, 'committer': {'name': 'c', 'email': 'c@x'}},
+            )
+
     def test_upstream_ahead_and_behind(self):
         other = tempfile.TemporaryDirectory()
         self.addCleanup(other.cleanup)
@@ -123,6 +131,15 @@ class GitTest(unittest.TestCase):
         with self.assertRaises(git.GitError):
             git.stage(self.repo, '*.txt')
         self.assertEqual(git.changes(self.repo)[0]['code'][0], ' ')
+
+    def test_worktree_place_main_and_linked(self):
+        self.assertEqual(git.worktree_place(self.repo), {'kind': 'main'})
+        linked = Path(self.tmp.name) / 'side'
+        subprocess.run(['git', '-C', str(self.repo), 'worktree', 'add', '-q', '--detach', str(linked)], check=True, capture_output=True)
+        place = git.worktree_place(linked)
+        self.assertEqual(place['kind'], 'linked')
+        self.assertEqual(Path(place['main']).resolve(), self.repo.resolve())
+        self.assertEqual([path.resolve() for path in git.linked_worktrees(self.repo)], [linked.resolve()])
 
 
 if __name__ == '__main__':
