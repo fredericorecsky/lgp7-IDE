@@ -29,6 +29,13 @@ class RequestChecksTest(unittest.TestCase):
         self.assertEqual(refusal(Origin='http://evil.example'), 'unexpected origin')
         self.assertEqual(refusal(**{'Sec-Fetch-Site': 'cross-site'}), 'cross-site request')
 
+    def test_a_sandboxed_preview_frame_may_load_raw_images(self):
+        # an opaque-origin frame sends no (or a null) Origin and Sec-Fetch-Site: cross-site
+        self.assertIsNone(refusal(path='/raw', **{'Sec-Fetch-Site': 'cross-site', 'X-Editor': None}))
+        self.assertIsNone(refusal(path='/raw', Origin='null', **{'Sec-Fetch-Site': 'cross-site', 'X-Editor': None}))
+        self.assertEqual(refusal(path='/api/file', Origin='null', **{'Sec-Fetch-Site': 'cross-site'}), 'cross-site request')
+        self.assertEqual(refusal(method='PUT', path='/raw', **{'Sec-Fetch-Site': 'cross-site'}), 'cross-site request')
+
     def test_api_calls_and_writes_need_the_header(self):
         self.assertEqual(refusal(**{'X-Editor': None}), 'missing X-Editor header')
         self.assertEqual(refusal(method='PUT', path='/api/file', **{'X-Editor': None}), 'missing X-Editor header')

@@ -9,7 +9,17 @@ It is made for a calm pace: write, review and version here; run, test and debug 
 prefer. It has no run button or debugger on purpose. Plugins extend the reading side, as viewers and follow-ups
 to those other steps. Why, and how the interface follows from it: [DESIGN.md](DESIGN.md).
 
-Python standard library behind the page, vanilla JavaScript in it, no build step. Version 0.8.
+Python standard library behind the page, vanilla JavaScript in it, no build step. Version 0.9.0.
+
+## Versioning
+
+Semantic Versioning (https://semver.org), in one place: `__version__` in
+[editor/__init__.py](editor/__init__.py) — `MAJOR.MINOR.PATCH`. MAJOR for a breaking change
+(a settings key removed, the API or UI contract changed), MINOR for new features, backwards
+compatible (0.8 → 0.9.0), PATCH for fixes only. The Makefile reads that line for `make dist`
+tarballs (`lgp7-ide-<version>.tar.gz`), the MCP endpoint reports it as its server version, and
+releases are git tags `v<version>` on the public branch. Bump the one line; never edit the
+copies.
 
 ## What it does
 
@@ -57,10 +67,11 @@ The help, in the app (Worktree → Help) and in [docs/help.md](docs/help.md), co
 ```
 make venv                 # the editor's venv (.venv), its one dependency installed hash-checked
 make run                  # starts it in the background and opens it in the browser; make status, make stop, make logs
+make serve                # starts it without any browser window — remote use: open the printed URL from another machine
 make plugins-venv         # optional: the plugins' packages in .venv-plugins, hash-checked
 ```
 
-`NO_BROWSER=1 make run` only starts it (http://127.0.0.1:8765 by default). Step by step, with your own settings:
+`make serve` (or `NO_BROWSER=1 make run`) only starts it (http://127.0.0.1:8765 by default). Step by step, with your own settings:
 [QUICKSTART.md](QUICKSTART.md). Testing a downloaded tarball instead: [TESTING.md](TESTING.md).
 
 ## Settings
@@ -149,7 +160,7 @@ make test                 # the tests (plugin tests needing the plugins venv ski
 make lock                 # re-pin the editor's dependency with hashes (requirements.in -> requirements.txt)
 make plugins-lock         # the same for the plugins' packages
 make vendor               # download CodeMirror, Mermaid and the fonts again; make vendor-check verifies them
-make dist                 # tar the editor for sharing: lgp7-ide-0.8.tar.gz, no local or secret files inside
+make dist                 # tar the editor for sharing: lgp7-ide-0.9.0.tar.gz, no local or secret files inside
 make help                 # every target
 ```
 

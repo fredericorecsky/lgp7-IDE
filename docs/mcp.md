@@ -36,7 +36,9 @@ note once handled. The user reviews the result in the IDE, leaves new notes, and
 |---|---|
 | read worktrees, folders, files (with line numbers), git status, diffs | save, create or delete a file |
 | read the page's state: tabs, selection, unsaved text | stage, commit, stash or revert |
-| read and clear notes | leave notes (they are the user's) |
+| read and clear notes | — |
+| leave a note for the user (`add_note`; hard limits: 50 on one file, 100 without a file per worktree) | edit or delete a note the user left |
+| reply to a note (`reply_note`, call again to replace it — shown read-only, the user cannot edit it; max 500 characters, but 200 plain text on a note on code lines, whose reply shows inside the code widget) | change a note's text |
 | read plugin problems and plugin status | change settings or enable plugins |
 | open or close a tab in the worktree on screen (a tab with unsaved changes still asks the user) | open tabs in another worktree, or switch the one on screen |
 

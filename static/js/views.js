@@ -6,10 +6,10 @@ import { ApiError, createFile, fileInformation, fileProblems, fileTable, getDoc,
 import { ask } from './components/modal.js';
 import { clear, element } from './dom.js';
 import { addonOptions, registerEditor } from './addons.js';
-import { currentTheme, register } from './appearance.js';
+import { currentTheme, diffInfoOn, register } from './appearance.js';
 import { askPath } from './pathpicker.js';
 import { isMarkdown, modeFor } from './modes.js';
-import { notePlace } from './note.js';
+import { doneButton, noteMarks, notePlace, openNoteEdit, replyBlock } from './note.js';
 
 // Pauses in typing: the frame turns gray after IDLE_MS, the unsaved text goes to the plugins (the file.changed
 // event) after CHECK_MS; once they are done the frame is blue again, or red on an error.
@@ -148,6 +148,8 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
 
   let marks = [];
   let tintedLines = [];
+  // Noted lines get a gutter ball (click opens the note inline); refreshed on disk reloads and 'notes' commands.
+  const fileNotes = noteMarks(editor, worktree, path);
 
   // Problems from plugins: an underline on the range with the message on hover, and the line tinted (red for an
   // error, amber for a warning).
@@ -211,6 +213,7 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
     onDirty(false);
     refreshPreview();
     refreshProblems();
+    fileNotes.refresh();
   }
 
   // Plugins refused the save: show their problems and put the cursor on the first.
@@ -289,6 +292,7 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
 
   refreshProblems();
   if (file.language === 'ansi') renderAnsi(editor);
+  fileNotes.refresh();
 
   return {
     element: view,
@@ -297,6 +301,7 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
     onShow: () => editor.refresh(),
     reload,
     refreshProblems,
+    refreshNotes: () => fileNotes.refresh(),
     checked,
     applyText,
     cycle: preview ? cycle : undefined,
@@ -385,26 +390,32 @@ export function diffView(rows, path) {
   return { ...staticView(element('div', { class: 'pane' }, content)), path, selection, noteOn: () => 'diff' };
 }
 
-// A diff tab whose views a click on the active tab cycles: the diff, the file's editor, the file's blame, and back.
-// The editor is made on the first switch and kept (with its unsaved changes); the diff and the blame are fetched
+// A diff tab whose views a click on the active tab cycles: the diff, the file's editor, the file's blame, and —
+// only while the appearance setting has it on — the file's information (with its notes), and back. The editor is
+// made on the first switch and kept (with its unsaved changes); the diff, the blame and the info are fetched
 // again each time they show, so they follow the file as saved. Everything a tab is asked goes to the view on
 // screen, except unsaved changes, which belong to the editor.
-const DIFF_VIEWS = ['diff', 'edit', 'blame'];
+const ALL_VIEWS = ['diff', 'edit', 'blame', 'info'];
 
-export async function diffAndEditorView(path, loadDiff, loadEditor, loadBlame) {
-  const shown = { diff: await loadDiff(), edit: null, blame: null };
+export async function diffAndEditorView(path, loadDiff, loadEditor, loadBlame, loadInfo) {
+  // The file info joins the cycle only while the setting says so; read each cycle, so the Appearance page's change
+  // applies to the open tabs at once.
+  const views = () => (loadInfo && diffInfoOn() ? ALL_VIEWS : ALL_VIEWS.slice(0, 3));
+  const shown = { diff: await loadDiff(), edit: null, blame: null, info: null };
   let showing = 'diff';
   const view = element('div', { class: 'view' }, shown.diff.element);
   const current = () => shown[showing];
 
-  // The view to show next: the editor once made is kept, the diff and the blame are fetched fresh.
+  // The view to show next: the editor once made is kept, the diff, the blame and the info are fetched fresh.
   async function load(name) {
     if (name === 'edit') return shown.edit ?? loadEditor();
+    if (name === 'info') return loadInfo();
     return name === 'diff' ? loadDiff() : loadBlame();
   }
 
   async function cycle() {
-    const next = DIFF_VIEWS[(DIFF_VIEWS.indexOf(showing) + 1) % DIFF_VIEWS.length];
+    const list = views();
+    const next = list[(list.indexOf(showing) + 1) % list.length];
     try {
       const fresh = await load(next);
       if (shown[next] && shown[next] !== fresh) shown[next].element.replaceWith(fresh.element);
@@ -414,7 +425,8 @@ export async function diffAndEditorView(path, loadDiff, loadEditor, loadBlame) {
     } catch {
       // The file cannot be opened (deleted), or has no history: stay on what is shown.
     }
-    for (const name of DIFF_VIEWS) if (shown[name]) shown[name].element.hidden = name !== showing;
+    // Every view made so far, even one the setting has since dropped from the cycle (a cached info pane).
+    for (const name of Object.keys(shown)) if (shown[name]) shown[name].element.hidden = name !== showing;
     current().onShow();
     return showing;
   }
@@ -424,7 +436,7 @@ export async function diffAndEditorView(path, loadDiff, loadEditor, loadBlame) {
     element: view,
     path,
     cycle,
-    noteOn: () => (showing === 'diff' ? 'diff' : 'file'),
+    noteOn: () => (showing === 'diff' ? 'diff' : showing === 'info' ? 'info' : 'file'),
     isDirty: () => editor()?.isDirty() ?? false,
     save: async () => (editor() ? editor().save() : true),
     onShow: () => current().onShow(),
@@ -432,6 +444,15 @@ export async function diffAndEditorView(path, loadDiff, loadEditor, loadBlame) {
     text: () => editor()?.text?.() ?? '',
     reload: async () => editor()?.reload?.(),
     refreshProblems: async () => editor()?.refreshProblems?.(),
+    refreshNotes: async () => {
+      await editor()?.refreshNotes?.();
+      if (shown.info) {
+        const fresh = await loadInfo();
+        fresh.element.hidden = showing !== 'info';
+        shown.info.element.replaceWith(fresh.element);
+        shown.info = fresh;
+      }
+    },
     checked: async () => editor()?.checked?.(),
     // Plugin actions edit the text only while the editor shows.
     applyText: (text) => (showing === 'edit' ? editor()?.applyText?.(text) : undefined),
@@ -476,10 +497,23 @@ function infoSection({ title, rows, text, plugin }) {
   return element('section', { class: 'info-section' }, ...parts);
 }
 
-// A file's information, two columns: left what is true of any file (file system, text, git), right what the plugins
-// know of this kind of file, after the problems they found.
-export function infoView({ general, plugins, problems }) {
+// A file's information, two columns: left what is true of any file (file system, text, git) plus, at its end, the
+// notes left on the file (any: with lines or not, from the editor or over MCP); right what the plugins know of this
+// kind of file, after the problems.
+export function infoView({ general, plugins, problems }, fileNotes = []) {
   const left = element('div', { class: 'info-column' }, ...general.map(infoSection));
+  if (fileNotes.length) {
+    const list = element('ul', { class: 'notes-list' }, ...fileNotes.map((note) => {
+      const item = element('button', { type: 'button', class: 'note-item', title: 'Edit or delete' },
+        element('span', { class: 'note-place', text: notePlace(note) }),
+        element('span', { class: 'note-text', text: note.text }),
+        replyBlock(note));
+      item.addEventListener('click', () => openNoteEdit(note));
+      const li = element('li', {}, item, doneButton(note, () => li.remove()));
+      return li;
+    }));
+    left.append(element('section', { class: 'info-section' }, element('h3', {}, 'Notes'), list));
+  }
   const right = element('div', { class: 'info-column' });
   if (problems.length) {
     right.append(infoSection({ title: 'Problems', rows: problems.map((p) => [`Line ${p.line} (${p.plugin})`, `${p.severity}: ${p.message}`]) }));
@@ -778,8 +812,10 @@ export function pluginsView(load, toggle) {
   function render() {
     clear(list);
     for (const plugin of answer.plugins) {
-      // Off is said by the toggle; an enabled plugin says whether it works.
-      const state = !plugin.enabled ? '' : plugin.status === 'ok' ? '[ok]' : '[fail]';
+      // Every plugin keeps its row and switch, working or not — a failing one is muted and says [fail]; why it
+      // fails is in the side pane and the log tab, not inline.
+      const failing = plugin.enabled && plugin.status !== 'ok';
+      const state = !plugin.enabled ? '' : failing ? '[fail]' : '[ok]';
       const name = element('button', { type: 'button', class: 'menu-item plugins-name', text: plugin.name, 'aria-pressed': String(plugin.name === picked) });
       name.addEventListener('mouseenter', () => describe(plugin));
       name.addEventListener('focus', () => describe(plugin));
@@ -788,11 +824,10 @@ export function pluginsView(load, toggle) {
         for (const other of list.querySelectorAll('.plugins-name')) other.setAttribute('aria-pressed', String(picked !== null && other.textContent === picked));
         describe(plugin);
       });
-      list.append(element('div', { class: `plugins-entry ${plugin.enabled ? '' : 'plugins-off'}` },
+      list.append(element('div', { class: `plugins-entry ${!plugin.enabled ? 'plugins-off' : ''} ${failing ? 'plugins-failing' : ''}` },
         switchFor(plugin),
         name,
-        element('span', { class: 'plugins-state', text: state }),
-        !plugin.enabled || (plugin.status === 'ok' && !plugin.message) ? '' : element('span', { class: 'plugins-why', text: plugin.message ? `${plugin.status}: ${plugin.message}` : plugin.status })));
+        element('span', { class: 'plugins-state', text: state })));
     }
     if (!answer.plugins.length) list.append(element('p', { class: 'muted', text: 'No plugins found.' }));
     renderLog();
@@ -839,9 +874,10 @@ export function notesView(load, add, edit) {
     for (const note of notes) {
       const item = element('button', { type: 'button', class: 'note-item', title: 'Edit or delete' },
         element('span', { class: 'note-place', text: notePlace(note) }),
-        element('span', { class: 'note-text', text: note.text }));
+        element('span', { class: 'note-text', text: note.text }),
+        replyBlock(note));
       item.addEventListener('click', async () => { if (await edit(note)) await show(); });
-      list.append(element('li', {}, item));
+      list.append(element('li', {}, item, doneButton(note, show)));
     }
   }
   addButton.addEventListener('click', async () => { if (await add()) await show(); });

@@ -16,6 +16,13 @@ import time
 COMMAND_WAIT_SEC = 25
 MAX_COMMANDS = 100
 MAX_NOTES = 200
+# Hard limits so notes cannot bloat: per file, and per worktree for notes without a file.
+MAX_NOTES_PER_FILE = 50
+MAX_NOTES_PER_WORKTREE = 100
+# The model's reply on a note is a short comment, not an essay.
+MAX_REPLY = 500
+# A note on code lines shows its reply inside the editor's narrow inline widget: keep it a short plain answer.
+MAX_REPLY_CODE = 200
 
 
 class Session:
@@ -48,9 +55,19 @@ class Session:
     # Notes
 
     def add_note(self, note: dict) -> int:
+        """Add one note; ValueError at the hard limits (MAX_NOTES_PER_FILE on one file, MAX_NOTES_PER_WORKTREE
+        without a file, per worktree) so notes cannot bloat."""
         with self._lock:
+            if note.get('path'):
+                count = sum(1 for n in self._notes if n['worktree'] == note['worktree'] and n['path'] == note['path'])
+                if count >= MAX_NOTES_PER_FILE:
+                    raise ValueError(f'{note["path"]} already has {MAX_NOTES_PER_FILE} notes (the limit)')
+            else:
+                count = sum(1 for n in self._notes if n['worktree'] == note['worktree'] and not n['path'])
+                if count >= MAX_NOTES_PER_WORKTREE:
+                    raise ValueError(f'the worktree already has {MAX_NOTES_PER_WORKTREE} notes without a file (the limit)')
             note_id = next(self._note_ids)
-            full = {'id': note_id, 'at': time.strftime('%Y-%m-%d %H:%M:%S'), **note}
+            full = {'id': note_id, 'at': time.strftime('%Y-%m-%d %H:%M:%S'), 'reply': None, **note}
             if self._store:
                 self._store.insert_note(full, MAX_NOTES)
             self._notes.append(full)
@@ -67,6 +84,22 @@ class Session:
             note['text'] = text
             if self._store:
                 self._store.update_note(note_id, text)
+            self.send_command({'action': 'notes'})
+
+    def reply_note(self, note_id: int, reply: str) -> None:
+        """The model's own short comment on a note (the user cannot edit it); KeyError when there is no such note.
+        ValueError when the reply is too long: MAX_REPLY_CODE on a note on code lines (its reply shows inside the
+        code widget), MAX_REPLY otherwise."""
+        with self._lock:
+            note = next((note for note in self._notes if note['id'] == note_id), None)
+            if note is None:
+                raise KeyError(f'no note {note_id}')
+            limit = MAX_REPLY_CODE if note.get('from_line') else MAX_REPLY
+            if len(reply) > limit:
+                raise ValueError(f'a reply is at most {limit} characters')
+            note['reply'] = reply
+            if self._store:
+                self._store.update_reply(note_id, reply)
             self.send_command({'action': 'notes'})
 
     def notes(self) -> list[dict]:

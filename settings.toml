@@ -55,6 +55,9 @@ mode = "auto"
 notifications = "on"
 # Among them, the one saying the files view switched (all files, changed only): "on" or "off".
 files_notice = "on"
+# Whether a changed file's tab also cycles to the file's info view (with its notes), past the blame: "off" (the
+# default) keeps the cycle on the diff, the editor, and the blame. Set from Worktree → Behaviours.
+diff_info = "off"
 # Which side of the editor a preview (Markdown) shows on in the split view: "right" (the default) or "left".
 preview_side = "right"
 # CodeMirror colour theme while the OS is in light mode, and in dark mode (the ludicrous ones match the skin).

@@ -43,6 +43,15 @@ applyMode();
 export const notificationsOn = () => values.notifications !== 'off';
 // Whether switching the files view says so (Files menu toggle, or Appearance).
 export const filesNoticeOn = () => values.files_notice !== 'off';
+// Whether a changed file's tab also cycles to the file's info view (Worktree → Behaviours); off until the
+// setting says on.
+export const diffInfoOn = () => values.diff_info === 'on';
+// Set one value from another page (Worktree → Behaviours); the getters and the open editors follow at once.
+export async function setAppearanceKey(key, value) {
+  ({ values } = await setAppearance({ [key]: value }));
+  apply();
+  return values[key];
+}
 export async function setFilesNotice(on) {
   ({ values } = await setAppearance({ files_notice: on ? 'on' : 'off' }));
 }

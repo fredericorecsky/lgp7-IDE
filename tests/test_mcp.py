@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from editor import api, mcp
+from editor import api, mcp, session
 from editor.api import Context
 from editor.plugins import PLUGINS_DIR, Plugins
 from editor.session import Session
@@ -114,6 +114,33 @@ class McpTest(unittest.TestCase):
         self.assertEqual(api.get_notes(self.ctx, {'w': 'main'})['notes'], [])
         actions = [command['action'] for command in self.ctx.session.commands_after(0, wait_sec=0)['commands']]
         self.assertEqual(actions, ['notes'] * 5)
+
+    def test_add_note_and_reply_note_tools(self):
+        error, text = tool(self.ctx, 'add_note', worktree='main', path='a.py', on='file', from_line=2, to_line=2, quote='two', text='why?')
+        self.assertFalse(error)
+        note_id = json.loads(text)['id']
+        error, text = tool(self.ctx, 'reply_note', id=note_id, reply='because')
+        self.assertFalse(error)
+        notes = json.loads(tool(self.ctx, 'list_notes')[1])
+        note = next(n for n in notes if n['id'] == note_id)
+        self.assertEqual((note['text'], note['reply'], note['on'], note['from_line']), ('why?', 'because', 'file', 2))
+        error, _ = tool(self.ctx, 'reply_note', id=note_id, reply='x' * (mcp.MAX_REPLY + 1))
+        self.assertTrue(error)  # a reply is at most MAX_REPLY characters
+        # A note on code lines has the shorter cap: its reply shows inside the code widget.
+        error, _ = tool(self.ctx, 'reply_note', id=note_id, reply='x' * (session.MAX_REPLY_CODE + 1))
+        self.assertTrue(error)
+        error, _ = tool(self.ctx, 'reply_note', id=note_id, reply='x' * session.MAX_REPLY_CODE)
+        self.assertFalse(error)
+        # A note without lines keeps the full cap.
+        error, text = tool(self.ctx, 'add_note', worktree='main', path='a.py', on='info', text='file-level?')
+        file_note_id = json.loads(text)['id']
+        error, _ = tool(self.ctx, 'reply_note', id=file_note_id, reply='y' * mcp.MAX_REPLY)
+        self.assertFalse(error)
+        error, _ = tool(self.ctx, 'reply_note', id=file_note_id, reply='y' * (mcp.MAX_REPLY + 1))
+        self.assertTrue(error)
+        tool(self.ctx, 'clear_notes')  # no ids: all
+        error, _ = tool(self.ctx, 'add_note', worktree='nowhere', text='x')
+        self.assertTrue(error)  # unknown worktree refused
 
 if __name__ == '__main__':
     unittest.main()

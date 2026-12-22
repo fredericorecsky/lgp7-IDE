@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from editor.db import Store
-from editor.session import Session, MAX_NOTES
+from editor.session import Session, MAX_NOTES, MAX_NOTES_PER_FILE, MAX_NOTES_PER_WORKTREE, MAX_REPLY
 
 
 def a_note(text='hello', worktree='main', path='a.py'):
@@ -35,13 +35,43 @@ class StoreTest(unittest.TestCase):
             store = Store(path)
             session = Session(store=store)
             for i in range(MAX_NOTES + 10):
-                session.add_note(a_note(f'n{i}'))
+                # One file per note: the per-file cap (MAX_NOTES_PER_FILE) is lower than MAX_NOTES.
+                session.add_note(a_note(f'n{i}', path=f'a{i}.py'))
             self.assertEqual(len(session.notes()), MAX_NOTES)
             self.assertEqual(session.notes()[0]['text'], 'n10')
             store.close()
             reopened = Session(store=Store(path))
             self.assertEqual(len(reopened.notes()), MAX_NOTES)
             self.assertEqual(reopened.notes()[0]['text'], 'n10')
+
+    def test_note_limits_are_hard_per_file_and_per_worktree(self):
+        session = Session()
+        for i in range(MAX_NOTES_PER_FILE):
+            session.add_note(a_note(f'n{i}'))  # all on a.py
+        with self.assertRaises(ValueError):
+            session.add_note(a_note('one too many'))
+        session.add_note(a_note('another file is fine', path='b.py'))
+        for i in range(MAX_NOTES_PER_WORKTREE):
+            session.add_note(a_note(f'w{i}', path=''))  # worktree-level notes
+        with self.assertRaises(ValueError):
+            session.add_note(a_note('one too many', path=''))
+        session.add_note(a_note('limits are per worktree', worktree='other', path=''))
+
+    def test_reply_is_set_by_the_model_and_persisted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'lgp7-ide.db'
+            store = Store(path)
+            session = Session(store=store)
+            note_id = session.add_note(a_note('question'))
+            self.assertIsNone(session.notes()[0]['reply'])  # the user's notes have none
+            session.reply_note(note_id, 'answer')
+            store.close()
+            reopened = Store(path)
+            again = Session(store=reopened)
+            self.assertEqual(again.notes()[0]['reply'], 'answer')
+            with self.assertRaises(KeyError):
+                again.reply_note(999, 'gone')
+            reopened.close()
 
     def test_clearing_all_notes_persists(self):
         with tempfile.TemporaryDirectory() as folder:

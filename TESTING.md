@@ -10,8 +10,8 @@ Thanks for testing LGP7 IDE. On macOS or Linux you need:
 Then:
 
 ```
-tar -xzf lgp7-ide-0.8.tar.gz
-cd lgp7-ide-0.8
+tar -xzf lgp7-ide-*.tar.gz     # the version is in the file name; see editor/__init__.py
+cd lgp7-ide-*
 make check-requirements   # says what this machine has and what is missing; changes nothing
 make venv                 # creates .venv and installs the one dependency, hash-checked
 make run                  # starts the editor and opens http://127.0.0.1:8765 in the browser

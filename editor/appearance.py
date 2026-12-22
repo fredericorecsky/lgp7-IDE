@@ -34,6 +34,8 @@ CHOICES = {
     'notifications': ['on', 'off'],
     # The notification when the files view switches (all files, changed only).
     'files_notice': ['on', 'off'],
+    # Whether a changed file's tab also cycles to the file's info view (with its notes), past the blame.
+    'diff_info': ['on', 'off'],
     # Which side of the editor a preview (Markdown) shows on in the split view.
     'preview_side': ['left', 'right'],
     'theme_light': THEMES,
@@ -70,6 +72,7 @@ DEFAULTS = {
     'mode': 'auto',
     'notifications': 'on',
     'files_notice': 'on',
+    'diff_info': 'off',
     'preview_side': 'right',
     'theme_light': 'ludicrous-light',
     'theme_dark': 'ludicrous',

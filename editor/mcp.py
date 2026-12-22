@@ -9,18 +9,22 @@ user. Transport (POST /mcp, bearer token) is the server's job; this module turns
 import difflib
 import json
 
-from editor import api
+from editor import __version__, api
 from editor.files import NotText
 from editor.git import GitError
 from editor.paths import PathRefused
+from editor.session import MAX_REPLY
 
-SERVER_INFO = {'name': 'lgp7-ide', 'version': '0.8'}
+SERVER_INFO = {'name': 'lgp7-ide', 'version': __version__}
 PROTOCOL_VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
 INSTRUCTIONS = (
     "The user's local code editor. editor_view says which worktree, tabs, file and selection the user has in front "
     'of them, and which tabs have unsaved changes (unsaved_changes shows them). Notes are remarks the user left on '
     'lines for you. They are a queue, not a log: list_notes, handle each one, then clear_notes for the handled ids '
-    'in the same turn — a read note is never left behind. plugin_problems lists what the editor\'s '
+    'in the same turn — a read note is never left behind. You can leave notes back with add_note (hard limits: 50 on '
+    'one file, 100 without a file per worktree) and answer one with reply_note (read-only for the user; max 500 '
+    'characters — 200, plain text, on a note on code lines, whose reply shows inside the code widget). '
+    'plugin_problems lists what the editor\'s '
     'plugins found (syntax errors, lint), also in unsaved text; plugin_status says which plugins work; '
     'worktree_info gives a worktree\'s place (main or linked worktree, and where the main is), branch, upstream, recent commits, pull request and the commit identity. You can open or close '
     'tabs in the editor; saving, creating files, staging and committing are the user\'s, not available here.'
@@ -54,6 +58,28 @@ TOOLS = {
     'clear_notes': (
         'Clear notes once handled: call with the handled ids (or all) in the same turn as you read them. Never clear a note you have not handled.',
         _schema({'ids': {'type': 'array', 'items': {'type': 'integer'}, 'description': 'Which; all when left out.'}}),
+    ),
+    'add_note': (
+        "Leave a note for the user, as they would from the editor: on a file's lines, a whole file, or the worktree "
+        'itself. Hard limits: at most 50 notes on one file, 100 without a file per worktree.',
+        _schema(
+            {
+                'worktree': WORKTREE,
+                'path': {**PATH, 'description': "A file; '' or left out for the worktree itself."},
+                'on': {'type': 'string', 'enum': ['file', 'diff', 'info'], 'description': "Where the note is shown; 'file' when left out."},
+                'from_line': {'type': 'integer', 'minimum': 1},
+                'to_line': {'type': 'integer', 'minimum': 1},
+                'quote': {'type': 'string', 'description': 'The quoted lines, when the note is on lines.'},
+                'text': {'type': 'string', 'description': 'The note.'},
+            },
+            ('worktree', 'text'),
+        ),
+    ),
+    'reply_note': (
+        "Set your own short reply on a note; call again to replace it. Shown to the user read-only: they cannot edit it. "
+        "Max 500 characters — 200, plain text, on a note on code lines, whose reply shows inside the code widget.",
+        _schema({'id': {'type': 'integer', 'description': 'The note, as list_notes gives it.'},
+                 'reply': {'type': 'string', 'maxLength': MAX_REPLY}}, ('id', 'reply')),
     ),
     'plugin_problems': (
         "Problems the editor's plugins found (line, column, message, severity, plugin), from the last save, or from "
@@ -144,6 +170,33 @@ def _clear_notes(ctx: api.Context, args: dict) -> dict:
     return {'cleared': ctx.session.clear_notes(args.get('ids'))}
 
 
+def _add_note(ctx: api.Context, args: dict) -> dict:
+    """The model leaves a note for the user, through the same checks as the page's own notes."""
+    name = args['worktree']
+    api.worktree_dir(ctx.worktrees, name)  # refuses an unknown worktree
+    text = str(args['text']).strip()
+    if not text:
+        raise ValueError('a note needs text')
+    note = {
+        'worktree': name,
+        'path': args.get('path') or '',
+        'from_line': args.get('from_line'),
+        'to_line': args.get('to_line'),
+        'quote': args.get('quote'),
+        'text': text,
+    }
+    on = args.get('on') if args.get('on') in ('diff', 'info') else 'file'
+    note['on'] = 'worktree' if not note['path'] else on
+    return {'id': ctx.session.add_note(note)}
+
+
+def _reply_note(ctx: api.Context, args: dict) -> dict:
+    reply = str(args['reply'])
+    # The length cap depends on the note (shorter on code lines); Session.reply_note raises ValueError when over.
+    ctx.session.reply_note(int(args['id']), reply)
+    return {'id': int(args['id']), 'reply': reply}
+
+
 def _plugin_problems(ctx: api.Context, args: dict) -> list[dict]:
     if 'path' in args:
         params = {'w': args['worktree'], 'path': args['path']}
@@ -206,6 +259,8 @@ HANDLERS = {
     'unsaved_changes': _unsaved_changes,
     'list_notes': _list_notes,
     'clear_notes': _clear_notes,
+    'add_note': _add_note,
+    'reply_note': _reply_note,
     'plugin_problems': _plugin_problems,
     'plugin_status': lambda ctx, args: {'plugins': ctx.plugins.statuses() if ctx.plugins else [], 'log': ctx.plugins.log() if ctx.plugins else []},
     'worktree_info': lambda ctx, args: api.get_worktree(ctx, {'w': args.get('worktree') or _view(ctx)['worktree']}),

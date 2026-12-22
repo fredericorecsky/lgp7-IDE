@@ -32,9 +32,11 @@ APP_CSP = (
 # A raw file: no scripts at all, framed only by the app.
 CONTENT_CSP = "default-src 'none'; img-src 'self'; style-src 'self'; media-src 'self'; sandbox; frame-ancestors 'self'"
 # A Markdown preview: sandboxed without an origin, only the page's own nonce'd scripts (links, Mermaid), inline
-# styles (Mermaid draws with them), no connections of any kind, framed only by the app.
+# styles (Mermaid draws with them), no connections of any kind, framed only by the app. Images load from the app's
+# own origin ({origin}, from the request's Host) or data: — the sandboxed frame's origin is opaque, so 'self' would
+# not match.
 PREVIEW_CSP = (
-    "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data:; "
+    "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data: {origin}; "
     "base-uri 'none'; form-action 'none'; sandbox allow-scripts; frame-ancestors 'self'"
 )
 # Chrome will not show a PDF under a sandboxing CSP; its viewer runs no page scripts either way.
@@ -149,9 +151,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/mcp':
             return self._mcp_refusal()
         origin = self.headers.get('Origin')
-        if origin is not None and origin.removeprefix('http://') not in own:
+        # A sandboxed preview frame has an opaque origin: its image requests to /raw arrive as cross-site with no
+        # (or a null) Origin. GET /raw is reachable by a plain top-level visit anyway, so allowing it adds no read.
+        raw_from_frame = method == 'GET' and path == '/raw' and origin in (None, 'null')
+        if origin is not None and origin != 'null' and origin.removeprefix('http://') not in own:
             return 'unexpected origin'
-        if self.headers.get('Sec-Fetch-Site', 'none') not in ALLOWED_FETCH_SITES:
+        fetch_site = self.headers.get('Sec-Fetch-Site', 'none')
+        if fetch_site not in ALLOWED_FETCH_SITES and not (raw_from_frame and fetch_site == 'cross-site'):
             return 'cross-site request'
         if (path.startswith('/api/') or method != 'GET') and self.headers.get('X-Editor') != '1':
             return 'missing X-Editor header'
@@ -181,10 +187,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send_error(HTTPStatus.METHOD_NOT_ALLOWED, 'POST only: no event stream')
         elif (method, path) == ('GET', '/raw'):
             data, content_type = api.get_raw(self.context, params)
-            self._send(HTTPStatus.OK, data, content_type, PDF_CSP if content_type == 'application/pdf' else CONTENT_CSP)
+            # cross-origin, so the sandboxed preview frame (opaque origin) may embed the file; a top-level visit
+            # reaches /raw anyway, so this allows no new read.
+            self._send(HTTPStatus.OK, data, content_type, PDF_CSP if content_type == 'application/pdf' else CONTENT_CSP,
+                       corp='cross-origin')
         elif (method, path) == ('GET', '/preview/markdown'):
             page = api.get_markdown_preview(self.context, params)
-            self._send(HTTPStatus.OK, page.html.encode(), 'text/html; charset=utf-8', PREVIEW_CSP.format(nonce=page.nonce))
+            origin = f'http://{self.headers["Host"]}'
+            self._send(HTTPStatus.OK, page.html.encode(), 'text/html; charset=utf-8',
+                       PREVIEW_CSP.format(nonce=page.nonce, origin=origin))
         elif method == 'GET' and (path == '/' or path.startswith('/static/')):
             self._send_static('index.html' if path == '/' else path.removeprefix('/static/'))
         else:
@@ -211,14 +222,14 @@ class Handler(BaseHTTPRequestHandler):
     def _send_error(self, status: HTTPStatus, message: str, details: dict | None = None) -> None:
         self._send(status, json.dumps({'error': message, **(details or {})}).encode(), 'application/json', APP_CSP)
 
-    def _send(self, status: HTTPStatus, data: bytes, content_type: str, csp: str) -> None:
+    def _send(self, status: HTTPStatus, data: bytes, content_type: str, csp: str, corp: str = 'same-origin') -> None:
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Content-Security-Policy', csp)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        self.send_header('Cross-Origin-Resource-Policy', corp)
         self.send_header('Cache-Control', 'no-store')
         self.end_headers()
         self.wfile.write(data)

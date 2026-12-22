@@ -59,5 +59,24 @@ class MarkdownRenderTest(unittest.TestCase):
         self.assertIn('<a class="outside" title="../../../../outside.md">outside</a>', page.html)
         self.assertIn('id="flowchart"', page.html)
 
+    def test_images_inside_the_worktree_point_at_their_raw_url(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'walkthrough').mkdir()
+            (root / 'walkthrough' / 'shot.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+            (root / 'note.txt').write_text('not an image')
+            text = ('![ok](walkthrough/shot.png) ![up](../out.png) ![web](https://x/y.png) '
+                    '![notimg](note.txt) ![data](data:image/gif;base64,R0lGODlhAQABAAAAACw=)')
+            page = render_page(text, 'walkthrough.md', root=root, worktree='demo').html
+            self.assertIn('src="/raw?w=demo&amp;path=walkthrough/shot.png"', page)
+            for dropped in ('../out.png', 'https://x/y.png', 'note.txt'):
+                self.assertNotIn(f'src="{dropped}"', page)
+                self.assertIn(f'title="{dropped}"', page)
+            self.assertIn('src="data:image/gif;base64,R0lGODlhAQABAAAAACw="', page)  # data: URIs pass through
+            # without a root, srcs are left as written
+            plain = render_page('![x](walkthrough/shot.png)', 'walkthrough.md').html
+            self.assertIn('src="walkthrough/shot.png"', plain)
+
 if __name__ == '__main__':
     unittest.main()

@@ -593,4 +593,4 @@ def get_doc(ctx: Context, params: dict) -> dict:
 def get_markdown_preview(ctx: Context, params: dict) -> markdown_render.Page:
     base, path = _target(ctx, params)
     text = files.read_text(path, ctx.settings.max_text_bytes)['text']
-    return markdown_render.render_page(text, path.relative_to(base).as_posix())
+    return markdown_render.render_page(text, path.relative_to(base).as_posix(), root=base, worktree=params['w'])

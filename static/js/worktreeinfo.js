@@ -5,7 +5,7 @@
 // is shown.
 
 import { element } from './dom.js';
-import { notePlace } from './note.js';
+import { doneButton, notePlace, replyBlock } from './note.js';
 import { isStaged } from './status.js';
 
 const SHOWN_NOTES = 3;
@@ -48,8 +48,8 @@ function gitLines(info, changes) {
   return parts;
 }
 
-// The newest notes first; a click edits one. With none, a button to leave one on the worktree.
-function noteLines(notes, { add, edit }) {
+// The newest notes first; a click edits one, its Done button clears it. With none, a button to leave one on the worktree.
+function noteLines(notes, { add, edit, changed }) {
   const parts = [element('h3', { text: 'LLM notes' })];
   if (!notes.length) {
     const button = element('button', { type: 'button', class: 'small add-note', text: 'Add a note' });
@@ -63,9 +63,10 @@ function noteLines(notes, { add, edit }) {
       { type: 'button', class: 'note-item', title: 'Edit or delete' },
       element('span', { class: 'note-place', text: notePlace(note) }),
       element('span', { class: 'note-text', text: note.text }),
+      replyBlock(note),
     );
     item.addEventListener('click', () => edit(note));
-    return element('li', {}, item);
+    return element('li', {}, item, doneButton(note, changed));
   });
   parts.push(element('ul', { class: 'notes' }, ...items));
   if (notes.length > SHOWN_NOTES) parts.push(element('p', { class: 'muted', text: `${notes.length - SHOWN_NOTES} older not shown` }));

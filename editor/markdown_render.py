@@ -1,21 +1,26 @@
 """A Markdown file as an HTML page for the preview frame.
 
 The frame is sandboxed without an origin, so the browser marks its own requests cross-site and the server refuses
-them: everything the page needs is inline. Scripts run only with the page's nonce: the link script always, Mermaid
+them, except GET /raw (a top-level visit reaches it too): images load from there. Scripts run only with the page's
+nonce: the link script always, Mermaid
 only when the file has a ```mermaid block. Links to files in the worktree carry `data-path` for the link script;
-links that leave the worktree (web links, paths above it) lose their href. Headings get ids, so #anchors work.
+links that leave the worktree (web links, paths above it) lose their href. Images inside the worktree point at
+their `/raw` URL (the frame's CSP allows `img-src` from this origin and data:), so opening one in a new tab shows
+the image, not a base64 blob; images outside the worktree and non-images lose their src, kept as the hover title.
+Headings get ids, so #anchors work.
 Front matter (a leading block between `---` lines) is shown as a key/value table above the text, read line by line,
 not as YAML: an indented or list line belongs to the key above it and is shown as written.
 """
 
 import functools
 import html
+import mimetypes
 import posixpath
 import re
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from xml.etree.ElementTree import Element
 
 import markdown
@@ -74,13 +79,61 @@ class _WorktreeLinks(Treeprocessor):
             link.set('data-path', target)
 
 
+class _WorktreeImages(Treeprocessor):
+    """Images inside the worktree point at their /raw URL (the sandboxed frame may load images from this origin);
+    opening one in a new tab then shows the image, not a base64 blob. Images outside the worktree and non-images
+    lose their src, kept as the hover title. Without a root (render_page called directly) images are left as
+    written."""
+
+    def __init__(self, md: markdown.Markdown, folder: str, root: Path | None, worktree: str | None):
+        super().__init__(md)
+        self.folder = folder
+        self.root = root
+        self.worktree = worktree
+
+    def _drop(self, img: Element) -> None:
+        img.set('title', img.attrib.pop('src', ''))
+        img.set('class', 'outside')
+
+    def run(self, root_el: Element) -> None:
+        if self.root is None or self.worktree is None:
+            return
+        base = self.root.resolve()
+        for img in root_el.iter('img'):
+            src = img.get('src', '')
+            if not src or src.startswith('data:'):
+                continue
+            parts = urlsplit(src)
+            if parts.scheme or parts.netloc:
+                self._drop(img)
+                continue
+            target = posixpath.normpath(posixpath.join(self.folder, unquote(parts.path)))
+            if target == '..' or target.startswith('../'):
+                self._drop(img)
+                continue
+            file = self.root / Path(target)
+            try:
+                file.resolve().relative_to(base)
+            except (ValueError, OSError):
+                self._drop(img)
+                continue
+            mime = mimetypes.guess_type(file.name)[0]
+            if not mime or not mime.startswith('image/'):
+                self._drop(img)
+                continue
+            img.set('src', f'/raw?w={quote(self.worktree)}&path={quote(target)}')
+
+
 class _WorktreeLinksExtension(Extension):
-    def __init__(self, folder: str):
+    def __init__(self, folder: str, root: Path | None = None, worktree: str | None = None):
         super().__init__()
         self.folder = folder
+        self.root = root
+        self.worktree = worktree
 
     def extendMarkdown(self, md: markdown.Markdown) -> None:  # noqa: N802 - markdown's API
         md.treeprocessors.register(_WorktreeLinks(md, self.folder), 'worktree_links', 5)
+        md.treeprocessors.register(_WorktreeImages(md, self.folder, self.root, self.worktree), 'worktree_images', 4)
 
 
 def _front_matter(text: str) -> tuple[str, str]:
@@ -112,12 +165,14 @@ def render_doc(text: str, relative: str) -> str:
     return md.convert(text)
 
 
-def render_page(text: str, relative: str) -> Page:
-    """The whole preview page for the file at `relative` (inside its worktree)."""
+def render_page(text: str, relative: str, root: Path | None = None, worktree: str | None = None) -> Page:
+    """The whole preview page for the file at `relative` (inside its worktree). `root` is the worktree's folder on
+    disk and `worktree` its name, used to point local images at their /raw URL; without them, image srcs are left
+    as written."""
     folder = posixpath.dirname(relative)
     front_matter, text = _front_matter(text)
     body = front_matter + markdown.markdown(
-        text, extensions=['fenced_code', 'tables', 'sane_lists', 'toc', _WorktreeLinksExtension(folder)]
+        text, extensions=['fenced_code', 'tables', 'sane_lists', 'toc', _WorktreeLinksExtension(folder, root, worktree)]
     )
     nonce = secrets.token_urlsafe(16)
     mermaid = ''

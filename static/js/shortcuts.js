@@ -8,7 +8,7 @@ import { getShortcuts } from './api.js';
 const MODIFIERS = [['ctrlKey', 'Ctrl'], ['altKey', 'Alt'], ['shiftKey', 'Shift'], ['metaKey', 'Meta']];
 
 // The pressed combination, in the settings' spelling.
-function pressed(event) {
+export function pressed(event) {
   const code = event.code;
   let key = event.key;
   if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
@@ -46,6 +46,11 @@ export async function bindShortcuts(actionHandlers, worktreeHandler) {
   onWorktree = worktreeHandler;
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return;
+    // While typing in a field, the key belongs to the field (the Shortcuts page captures combinations there) —
+    // except the terminal's hidden input textarea: with the terminal focused the shortcuts still run, and the
+    // capture-phase preventDefault/stopPropagation below keeps the key from reaching the shell.
+    const field = event.target instanceof Element && event.target.closest('input, select, textarea, [contenteditable]');
+    if (field && !field.classList.contains('xterm-helper-textarea')) return;
     const combination = pressed(event).toLowerCase();
     const action = byCombination.get(combination);
     if (action) {

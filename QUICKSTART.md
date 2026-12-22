@@ -8,8 +8,8 @@ git and make, on macOS or Linux (Windows untested; under WSL as on Linux).
 From a downloaded archive:
 
 ```
-tar -xzf lgp7-ide-0.8.tar.gz
-cd lgp7-ide-0.8
+tar -xzf lgp7-ide-*.tar.gz     # the version is in the file name; see editor/__init__.py
+cd lgp7-ide-*
 ```
 
 Or from its git repository:
@@ -62,7 +62,8 @@ storage or extensions shared with your main browser, nothing of the profile in t
 default browser. Either way the URL is `http://127.0.0.1:8765` (the port from the settings). The first time, a
 **Welcome** dialog says no settings were found and asks for the folder of your git checkouts (step 2); after that,
 the editor opens on its worktrees: the worktree picker and file tree on the left, the action screen on the right.
-`NO_BROWSER=1 make run` starts it without opening the browser. Then:
+`make serve` (or `NO_BROWSER=1 make run`) starts it without opening any browser — for using it from another
+machine over the network, open the printed URL (http://<this machine's address>:8765) there. Then:
 
 ```
 make status               # running or not

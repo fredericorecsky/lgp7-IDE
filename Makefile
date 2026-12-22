@@ -61,14 +61,14 @@ VENDOR_FILES := \
 	mode/protobuf/protobuf.min.js mode/powershell/powershell.min.js mode/cmake/cmake.min.js mode/swift/swift.min.js \
 	mode/r/r.min.js mode/haskell/haskell.min.js mode/erlang/erlang.min.js mode/clojure/clojure.min.js
 
-# The tarball for sharing (make dist); VERSION is the one in README.md.
-VERSION := 0.8
+# The tarball for sharing (make dist). The one version lives in editor/__init__.py (__version__, SEMVER).
+VERSION := $(shell sed -n 's/^__version__ = "\(.*\)"/\1/p' editor/__init__.py)
 DIST_DIR := lgp7-ide-$(VERSION)
 DIST_TAR := $(DIST_DIR).tar.gz
 # Never in the tarball: git's data and every git-ignored runtime or local file (keep in step with .gitignore).
 DIST_EXCLUDES := $(foreach name,.git .venv .venv-plugins __pycache__ '*.pyc' .mcp-token .editor.pid editor.log settings.user.toml lgp7-ide.db local.mk note.txt .dist-staging $(DIST_TAR),--exclude=$(name) --exclude=./$(name))
 
-.PHONY: help mcp-token mcp-token-new mcp-config check-requirements tests lock venv plugins-lock plugins-venv vendor vendor-check dist run stop status logs test
+.PHONY: help mcp-token mcp-token-new mcp-config check-requirements tests lock venv plugins-lock plugins-venv vendor vendor-check dist serve run stop status logs test
 
 help: ## List the targets
 	@grep -hE '^[a-z-]+:.*##' Makefile | sed 's/:.*## / — /'
@@ -126,12 +126,14 @@ dist: vendor-check ## Tar the editor for sharing: lgp7-ide-0.8.tar.gz, a folder 
 # The Python the editor runs with: the active venv's, else the editor's venv (make venv).
 PYTHON := $(if $(VIRTUAL_ENV),python,$(VENV)/bin/python)
 
-run: vendor-check ## Start the editor in the background and open it as its own window when Chromium/Chrome is installed (NO_BROWSER=1 to not open it)
+serve: vendor-check ## Start the editor in the background, no browser window — remote use: open the printed URL from another machine
 	@test -x "$$(command -v $(PYTHON))" || { echo "No venv: run make venv first"; exit 1; }
 	@test ! -f $(PID_FILE) || { echo "Already running (pid $$(cat $(PID_FILE))); make stop first"; exit 1; }
 	@nohup $(PYTHON) -m editor >> $(LOG_FILE) 2>&1 & echo $$! > $(PID_FILE)
-	@$(PYTHON) -m editor.browser --no-open >/dev/null || { kill $$(cat $(PID_FILE)) 2>/dev/null; rm -f $(PID_FILE); tail -5 $(LOG_FILE); exit 1; }
+	@$(PYTHON) -m editor.browser --no-open || { kill $$(cat $(PID_FILE)) 2>/dev/null; rm -f $(PID_FILE); tail -5 $(LOG_FILE); exit 1; }
 	@sleep 0.5; kill -0 $$(cat $(PID_FILE)) 2>/dev/null || { rm -f $(PID_FILE); echo "The editor stopped: is the port taken by another one?"; tail -3 $(LOG_FILE); exit 1; }
+
+run: serve ## Start the editor and open it as its own window when Chromium/Chrome is installed (NO_BROWSER=1 to not open it)
 	@$(PYTHON) -m editor.browser $(if $(NO_BROWSER),--no-open)
 
 stop: ## Stop the editor
@@ -162,3 +164,6 @@ tests: test ## Same as test
 
 test: ## Run the tests (plugin tests needing the plugins' venv skip without it)
 	EDITOR_PLUGINS_VENV="$(PLUGINS_VENV)" $(PYTHON) -m unittest discover -s tests -t . -v
+
+walkthrough: ## Re-take the walkthrough screenshots into walkthrough/ (walkthrough/shoot.py; needs Chromium/Chrome)
+	@$(PYTHON) walkthrough/shoot.py

@@ -11,7 +11,7 @@ from editor.settings import PROJECT_DIR
 
 DB_FILE = PROJECT_DIR / 'lgp7-ide.db'
 
-NOTE_COLUMNS = ('id', 'at', 'worktree', 'path', 'on', 'from_line', 'to_line', 'quote', 'text')
+NOTE_COLUMNS = ('id', 'at', 'worktree', 'path', 'on', 'from_line', 'to_line', 'quote', 'text', 'reply')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS notes (
@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS notes (
     "from_line" INTEGER,
     "to_line" INTEGER,
     "quote" TEXT,
-    "text" TEXT NOT NULL
+    "text" TEXT NOT NULL,
+    "reply" TEXT
 );
 CREATE INDEX IF NOT EXISTS notes_worktree ON notes ("worktree");
 """
@@ -42,6 +43,11 @@ class Store:
         self._db = sqlite3.connect(path, check_same_thread=False)
         with self._db:
             self._db.executescript(SCHEMA)
+            # Databases from before a column existed get it added (CREATE TABLE IF NOT EXISTS alone won't).
+            existing = {row[1] for row in self._db.execute('PRAGMA table_info(notes)')}
+            for column, decl in (('reply', 'TEXT'),):
+                if column not in existing:
+                    self._db.execute(f'ALTER TABLE notes ADD COLUMN "{column}" {decl}')
 
     def load_notes(self, cap: int) -> list[dict]:
         """The latest `cap` notes, oldest first."""
@@ -64,6 +70,10 @@ class Store:
     def update_note(self, note_id: int, text: str) -> None:
         with self._db:
             self._db.execute('UPDATE notes SET "text" = ? WHERE "id" = ?', (text, note_id))
+
+    def update_reply(self, note_id: int, reply: str) -> None:
+        with self._db:
+            self._db.execute('UPDATE notes SET "reply" = ? WHERE "id" = ?', (reply, note_id))
 
     def delete_notes(self, ids: list[int] | None) -> None:
         """Remove the notes with these ids (all of them when None)."""

@@ -5,12 +5,13 @@ import { createActions } from './actions.js';
 import { addonRows, toggleWrap } from './addons.js';
 import * as api from './api.js';
 import { appearanceRows, filesNoticeOn, loadAppearance, setFilesNotice } from './appearance.js';
+import { behavioursRows } from './behaviours.js';
 import { createCommitBox } from './commit.js';
 import { ask, openModal } from './components/modal.js';
 import { element } from './dom.js';
 import { attachMenu, closeMenu, closePage, openMenuAt, setPagePanel } from './components/menu.js';
 import { toast } from './components/toast.js';
-import { createNotes } from './note.js';
+import { createNotes, registerNoteEditor, registerNoteOpener } from './note.js';
 import { createViewPublisher, listenForCommands } from './share.js';
 import { askNewRoot, ensureSetup } from './setup.js';
 import { bindShortcuts } from './shortcuts.js';
@@ -24,6 +25,7 @@ import { termView } from './term.js';
 
 const picker = document.getElementById('worktree');
 const filesView = document.getElementById('files-view');
+const filesTitleLabel = document.getElementById('files-title-label');
 let worktree = null;
 let expanded = [];
 let changeCount = 0;
@@ -51,10 +53,12 @@ const tree = createTree(document.getElementById('tree'), {
   },
 });
 
-// The files view in the Files title, and on the action screen as a quiet indicator (the current view bright).
+// The files view in the Files title (the title itself says the mode), and on the action screen as a quiet
+// indicator (the current view bright).
 function showFilesView() {
   const count = changeCount ? ` (${changeCount})` : '';
-  filesView.textContent = tree.view() === 'changed' ? `· changed${count}` : count;
+  filesTitleLabel.textContent = tree.view() === 'changed' ? 'Changed files' : 'All files';
+  filesView.textContent = count;
   for (const span of document.querySelectorAll('#mode-pivot [data-view]')) {
     span.classList.toggle('current', span.dataset.view === tree.view());
     if (span.dataset.view === tree.view()) span.setAttribute('aria-current', 'true');
@@ -90,6 +94,8 @@ async function setTreeView(view) {
 
 const publisher = createViewPublisher({ worktree: () => worktree, tabs });
 const notes = createNotes({ worktree: () => worktree, activeTab: () => tabs.get(tabs.activeId()) });
+registerNoteEditor((note) => notes.edit(note));
+registerNoteOpener((path, on) => openTab(on === 'diff' ? 'diff' : 'file', path));
 
 // The worktree's terminal: one per worktree — spawn attaches to the running one, else starts a shell.
 async function showTerminal() {
@@ -127,6 +133,7 @@ async function buildView(kind, path, tab) {
   if (kind === 'help') return helpView();
   if (kind === 'plugins') return pluginsView(loadPlugins, togglePlugin);
   if (kind === 'appearance') return pageView('Appearance', await appearanceRows());
+  if (kind === 'behaviours') return pageView('Behaviours', await behavioursRows());
   if (kind === 'codeeditor') return pageView('Code editor', addonRows());
   if (kind === 'shortcuts') return shortcutsView();
   if (kind === 'notes') return notesView(() => api.listNotes(worktree), () => notes.add({ onWorktree: true }), (note) => notes.edit(note));
@@ -137,11 +144,19 @@ async function buildView(kind, path, tab) {
       async () => diffView((await api.fileDiff(worktree, path)).rows, path),
       async () => fileView(path, tab),
       async () => blameView((await api.fileBlame(worktree, path)).lines, path),
+      () => loadFileInfo(path),
     );
   }
   // A view that cycles through its own views (svg, a tabled binary) already has an info view in the cycle.
   const inner = await fileView(path, tab);
-  return inner.ownInfo ? inner : withInfo(inner, async () => infoView(await api.fileInformation(worktree, path)));
+  return inner.ownInfo ? inner : withInfo(inner, () => loadFileInfo(path));
+}
+
+// The file's information with every note on it — with or without lines, left here or over MCP — at the end of
+// the left column.
+async function loadFileInfo(path) {
+  const [info, { notes: fileNotes }] = await Promise.all([api.fileInformation(worktree, path), api.listNotes(worktree)]);
+  return infoView(info, fileNotes.filter((note) => note.path === path));
 }
 
 async function fileView(path, tab) {
@@ -296,7 +311,7 @@ async function offerOnCloseNew(path, tab) {
   return true;
 }
 
-const PAGE_TITLES = { help: 'Help', plugins: 'Plugins', appearance: 'Appearance', codeeditor: 'Code editor', shortcuts: 'Shortcuts', notes: 'Notes' };
+const PAGE_TITLES = { help: 'Help', plugins: 'Plugins', appearance: 'Appearance', behaviours: 'Behaviours', codeeditor: 'Code editor', shortcuts: 'Shortcuts', notes: 'Notes' };
 
 // A menu page (Plugins, Appearance, Code editor, Help) is not a tab: it opens as a page over the action screen,
 // on top of the menu that opened it; its back button, a click outside or Escape returns to that menu.
@@ -431,6 +446,7 @@ async function showWorktreeInfo() {
     renderWorktreeInfo(panel, { info, notes: left, changes: lastChanges, mode: tree.view() }, {
       add: () => notes.add({ onWorktree: true }),
       edit: (note) => notes.edit(note),
+      changed: () => showWorktreeInfo(),
     });
   } catch {
     panel.hidden = true;
@@ -502,6 +518,8 @@ async function start() {
       description: 'Every plugin, on or off, whether it works, what it does, and their log.' },
     { label: 'Appearance', page: true, run: () => showPage('appearance'),
       description: 'Skin, light or dark, editor themes, fonts and notifications. Each change applies at once.' },
+    { label: 'Behaviours', page: true, run: () => showPage('behaviours'),
+      description: 'Switches for how the editor acts (the file info on changed-file tabs, …), kept in settings.user.toml; each change applies at once.' },
     { label: 'Code editor', page: true, run: () => showPage('codeeditor'),
       description: 'The vendored CodeMirror addons, each with an on/off switch kept in this browser; a change applies to the open editors at once.' },
     { label: 'Shortcuts', page: true, run: () => showPage('shortcuts'),
@@ -547,7 +565,15 @@ async function start() {
       toast('terminal', `word wrap ${tab.toggleWrap() ? 'on' : 'off'}`);
     },
     editor_wrap: () => toast('editor', `word wrap ${toggleWrap() ? 'on' : 'off'}`),
-    term_show: showTerminal,
+    // Ctrl+`: show the worktree's terminal tab — and close it when it is the one on screen.
+    term_show: async () => {
+      const active = tabs.get(tabs.activeId());
+      if (active && active.id.startsWith('term:')) {
+        await tabs.closeActive();
+        return;
+      }
+      await showTerminal();
+    },
   }, switchToWorktree);
   listenForCommands(runCommand);
 }
@@ -557,7 +583,12 @@ async function start() {
 async function runCommand({ action, kind, path, worktree: target, title, text }) {
   if (action === 'plugins') return refreshPlugins();
   if (action === 'notify') return toast(title, text);
-  if (action === 'notes') return showWorktreeInfo();
+  if (action === 'notes') {
+    showWorktreeInfo();
+    // Open file tabs re-draw their gutter balls / note widgets.
+    for (const tab of tabs.all()) tab.refreshNotes?.();
+    return;
+  }
   if (target !== worktree) return;
   if (action === 'worktree') return showWorktreeInfo();
   // A file's editor may be its own tab, or a diff tab switched to the file: both hear about it.

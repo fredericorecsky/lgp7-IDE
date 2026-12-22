@@ -88,6 +88,9 @@ export function addonOptions() {
   }
   options.extraKeys = keys;
   options.lineWrapping = wrapOn();
+  // The notes gutter is not an addon: noted lines always get their ball, with or without the fold gutter.
+  options.gutters = ['CodeMirror-linenumbers', 'CodeMirror-notes',
+    ...(options.gutters || []).filter((g) => g !== 'CodeMirror-linenumbers' && g !== 'CodeMirror-notes')];
   return options;
 }
 

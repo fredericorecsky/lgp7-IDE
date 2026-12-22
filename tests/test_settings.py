@@ -78,6 +78,15 @@ class SkinTest(unittest.TestCase):
             self.assertEqual(appearance.write({'notifications': 'off'}, SETTINGS_FILE, user)['notifications'], 'off')
             with self.assertRaises(ValueError):
                 appearance.write({'mode': 'sepia'}, SETTINGS_FILE, user)
+
+    def test_file_info_on_changed_tabs_is_off_until_turned_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['diff_info'], 'off')
+            self.assertEqual(appearance.write({'diff_info': 'on'}, SETTINGS_FILE, user)['diff_info'], 'on')
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['diff_info'], 'on')
+            with self.assertRaises(ValueError):
+                appearance.write({'diff_info': 'yes'}, SETTINGS_FILE, user)
         static = Path(SETTINGS_FILE).parent / 'static'
         for name in ('app.css', 'skins.css'):
             css = (static / name).read_text()
