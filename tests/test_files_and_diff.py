@@ -1,10 +1,15 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
+from editor import api
+from editor.api import Context
 from editor.diff import side_by_side
 from editor.files import NotText, VersionConflict, create_folder, create_text, delete_path, read_text, version_of, write_text
 from editor.paths import PathRefused
+from editor.settings import Settings
+from editor.worktrees import Worktrees
 
 
 class FilesTest(unittest.TestCase):
@@ -93,6 +98,53 @@ class DiffTest(unittest.TestCase):
         rows = side_by_side('a\nb', 'x\ny\nz\na\nb')
         same = [(row['left_no'], row['left'], row['right_no'], row['right']) for row in rows if row['kind'] == 'same']
         self.assertEqual(same, [(1, 'a', 4, 'a'), (2, 'b', 5, 'b')])
+
+
+class DiffApiTest(unittest.TestCase):
+    """GET /api/diff and /api/blame: the rows/lines as before, plus the language and both sides' full text (the
+    page highlights with them), the texts omitted over the size cap."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        repo = root / 'main'
+        repo.mkdir()
+        (repo / 'a.py').write_text('def f():\n    return 1\n')
+        os.system(f'git -C {repo} init -q -b main && git -C {repo} add a.py '
+                  f'&& git -C {repo} -c user.email=t@t -c user.name=t commit -qm init')
+        (repo / 'a.py').write_text('def f():\n    return 2\n')
+        self.root = root
+        self.ctx = Context(settings=Settings(root=root, max_depth=1, exclude=frozenset(), directories=(),
+                                             port=8765, max_text_bytes=10000),
+                           worktrees=Worktrees(root, 1, frozenset()), session=None, mcp_token='t')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_diff_carries_both_texts_language_and_rows(self):
+        answer = api.get_diff(self.ctx, {'w': 'main', 'path': 'a.py'})
+        self.assertEqual(answer['language'], 'python')
+        self.assertEqual(answer['old'], 'def f():\n    return 1\n')
+        self.assertEqual(answer['new'], 'def f():\n    return 2\n')
+        self.assertTrue(any(row['kind'] == 'replace' and row['left_no'] == 2 and row['right_no'] == 2
+                            for row in answer['rows']))
+
+    def test_diff_omits_the_texts_over_the_size_cap_but_keeps_rows_and_language(self):
+        ctx = Context(settings=Settings(root=self.root, max_depth=1, exclude=frozenset(), directories=(),
+                                        port=8765, max_text_bytes=10),
+                      worktrees=self.ctx.worktrees, session=None, mcp_token='t')
+        answer = api.get_diff(ctx, {'w': 'main', 'path': 'a.py'})
+        self.assertNotIn('old', answer)
+        self.assertNotIn('new', answer)
+        self.assertEqual(answer['language'], 'python')
+        self.assertTrue(answer['rows'])
+
+    def test_blame_carries_the_language(self):
+        answer = api.get_blame(self.ctx, {'w': 'main', 'path': 'a.py'})
+        self.assertEqual(answer['language'], 'python')
+        self.assertEqual([entry['line'] for entry in answer['lines']], [1, 2])
+        self.assertIsNotNone(answer['lines'][0]['hash'])   # committed
+        self.assertIsNone(answer['lines'][-1]['hash'])     # the uncommitted change
 
 
 if __name__ == '__main__':

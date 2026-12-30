@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import subprocess
 import tempfile
@@ -41,6 +42,8 @@ class McpTest(unittest.TestCase):
         instructions = answer['result']['instructions']
         self.assertIn('list_notes', instructions)
         self.assertIn('clear_notes', instructions)
+        self.assertIn('set_note_state', instructions)
+        self.assertIn('context', instructions)
         self.assertEqual(answer['result']['protocolVersion'], '2025-03-26')
         self.assertIsNone(mcp.handle(self.ctx, {'jsonrpc': '2.0', 'method': 'notifications/initialized'}))
         self.assertEqual(call(self.ctx, 'nope')['error']['code'], -32601)
@@ -71,8 +74,12 @@ class McpTest(unittest.TestCase):
         error, text = tool(self.ctx, 'unsaved_changes')
         self.assertIn('-two\n+TWO', text)
 
-        self.ctx.session.add_note({'worktree': 'main', 'path': 'a.py', 'from_line': 2, 'to_line': 2, 'quote': 'two', 'text': 'why?'})
-        self.assertEqual(json.loads(tool(self.ctx, 'list_notes')[1])[0]['text'], 'why?')
+        note_id = self.ctx.session.add_note({'worktree': 'main', 'path': 'a.py', 'from_line': 2, 'to_line': 2, 'quote': 'two', 'text': 'why?'})
+        # the list is summaries (preview, no full text); get_note returns the note in full
+        summary = json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook'])[1])[0]
+        self.assertEqual((summary['id'], summary['preview']), (note_id, 'why?'))
+        self.assertNotIn('text', summary)
+        self.assertEqual(json.loads(tool(self.ctx, 'get_note', id=note_id)[1])['text'], 'why?')
         self.assertEqual(json.loads(tool(self.ctx, 'clear_notes')[1]), {'cleared': 1})
 
         self.assertFalse(tool(self.ctx, 'open_tab', path='a.py', kind='diff')[0])
@@ -82,6 +89,128 @@ class McpTest(unittest.TestCase):
         self.assertEqual(self.ctx.session.commands_after(-1)['commands'], [])
         self.assertEqual(self.ctx.session.commands_after(99, wait_sec=0)['last'], 3)
 
+    def test_refresh_tells_the_ui_to_reread(self):
+        self.ctx.session.publish_view({'worktree': 'main', 'tabs': [], 'active': None, 'selection': None, 'unsaved': {}})
+        error, text = tool(self.ctx, 'refresh')
+        self.assertFalse(error)
+        self.assertEqual(json.loads(text), {'sent': 1, 'worktree': 'main'})
+        self.assertTrue(tool(self.ctx, 'refresh', worktree='nope')[0])
+        sent = self.ctx.session.commands_after(0, wait_sec=0)['commands']
+        self.assertEqual(sent, [{'seq': 1, 'action': 'refresh', 'worktree': 'main'}])
+
+    def test_get_and_set_settings(self):
+        from editor import settings as settings_module
+        user = Path(self.tmp.name) / 'settings.user.toml'
+        user.write_text(f'root = "{self.tmp.name}"\n')
+        old = settings_module.USER_SETTINGS_FILE
+        settings_module.USER_SETTINGS_FILE = user
+        try:
+            error, text = tool(self.ctx, 'get_settings')
+            self.assertFalse(error)
+            self.assertEqual(json.loads(text)['default_worktree'], '')
+            error, text = tool(self.ctx, 'set_setting', key='default_worktree', value=str(Path(self.tmp.name) / 'main'))
+            self.assertFalse(error)
+            self.assertEqual(json.loads(text)['default_worktree'], 'main')  # an absolute path resolves to the name
+            self.assertIn('default_worktree = "main"', user.read_text())
+            error, text = tool(self.ctx, 'set_setting', key='harness_cwd', value='/tmp/parent', worktree='main')
+            self.assertFalse(error)
+            self.assertIn('[worktrees."main"]\nharness_cwd = "/tmp/parent"', user.read_text())
+            error, text = tool(self.ctx, 'set_setting', key='harness_cwd_global', value=True, worktree='main')
+            self.assertFalse(error)
+            self.assertIn('harness_cwd_global = true', user.read_text())  # a real TOML boolean
+            self.assertEqual(json.loads(text)['worktrees']['main'], {'harness_cwd': '/tmp/parent', 'harness_cwd_global': True})
+            self.assertTrue(tool(self.ctx, 'set_setting', key='harness_cwd_global', value=True)[0])              # needs worktree
+            self.assertTrue(tool(self.ctx, 'set_setting', key='harness_cwd_global', value='yes', worktree='main')[0])  # a boolean only
+            self.assertTrue(tool(self.ctx, 'set_setting', key='harness_cwd_global', value=True, worktree='nowhere')[0])
+            self.assertTrue(tool(self.ctx, 'set_setting', key='default_worktree', value='/nowhere')[0])  # no such worktree
+            self.assertTrue(tool(self.ctx, 'set_setting', key='harness_cwd', value='/x')[0])             # needs worktree
+            self.assertTrue(tool(self.ctx, 'set_setting', key='nope', value='x')[0])                    # not whitelisted
+            error, text = tool(self.ctx, 'set_setting', key='agent_name', value='test agent')
+            self.assertFalse(error)
+            self.assertEqual(json.loads(text)['agent_name'], 'test agent')
+            self.assertIn('agent_name = "test agent"', user.read_text())
+            self.assertTrue(tool(self.ctx, 'set_setting', key='agent_name', value='x' * 51)[0])        # too long
+            # live: the api sees it without a restart
+            self.assertEqual(api.get_worktrees(self.ctx, {})['default'], 'main')
+        finally:
+            settings_module.USER_SETTINGS_FILE = old
+
+    def test_checklist_notes(self):
+        steps = [{'text': 'build', 'command': 'make build'}, {'text': 'run'}]
+        error, text = tool(self.ctx, 'add_note', worktree='main', title='Test the archival', steps=steps)
+        self.assertFalse(error)
+        note_id = json.loads(text)['id']
+        # the list shows the runbook as a summary: steps n/done only, no text/command/result
+        group = next(n for n in json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook'])[1]) if n['id'] == note_id)
+        self.assertEqual(group['title'], 'Test the archival')
+        self.assertEqual(group['type'], 'runbook')
+        self.assertEqual(group['steps'], [{'n': 1, 'done': False}, {'n': 2, 'done': False}])
+        self.assertNotIn('text', group)
+        full = json.loads(tool(self.ctx, 'get_note', id=note_id)[1])
+        self.assertEqual([s['n'] for s in full['steps']], [1, 2])
+        self.assertEqual(full['steps'][0]['command'], 'make build')
+        self.assertFalse(full['steps'][0]['done'])
+
+        error, text = tool(self.ctx, 'note_step', id=note_id, step=1, done=True, result='all green')
+        self.assertFalse(error)
+        group = next(n for n in json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook'])[1]) if n['id'] == note_id)
+        self.assertEqual(group['steps'][0], {'n': 1, 'done': True})
+        full = json.loads(tool(self.ctx, 'get_note', id=note_id)[1])
+        self.assertTrue(full['steps'][0]['done'])
+        self.assertEqual(full['steps'][0]['result'], 'all green')
+
+        # a corrected plan replaces the whole group in one call
+        error, text = tool(self.ctx, 'add_note', worktree='main', title='Test the archival v2', steps=[{'text': 'only step'}], replace=note_id)
+        self.assertFalse(error)
+        new_id = json.loads(text)['id']
+        ids = [n['id'] for n in json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook'])[1])]
+        self.assertNotIn(note_id, ids)
+        self.assertIn(new_id, ids)
+
+        # the hard rules: no steps on lines, at most 50 steps, a real step number
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', path='a.py', from_line=1, to_line=2, steps=[{'text': 's'}])[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', title='x', steps=[{'text': 's'}] * 51)[0])
+        self.assertTrue(tool(self.ctx, 'note_step', id=new_id, step=9)[0])
+
+        # the type: steps make a runbook, a plain note is a note, runbook without steps and unknown types are refused
+        error, text = tool(self.ctx, 'add_note', worktree='main', text='plain')
+        plain = next(n for n in json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook'])[1]) if n['id'] == json.loads(text)['id'])
+        self.assertEqual(plain['type'], 'note')
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', text='no steps', type='runbook')[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', text='?', type='essay')[0])
+
+    def test_runbook_as_a_markdown_entity(self):
+        markdown = (
+            '---\ntype: ops.runbook\ntitle: Ship it\n---\n\n'
+            'Build first:\n```sh\nmake build\n```\n\nThen test:\n```sh\nmake test\n```\n'
+        )
+        error, text = tool(self.ctx, 'add_note', worktree='main', markdown=markdown)
+        self.assertFalse(error)
+        note_id = json.loads(text)['id']
+        note = json.loads(tool(self.ctx, 'get_note', id=note_id)[1])
+        self.assertEqual(note['type'], 'runbook')
+        self.assertEqual(note['title'], 'Ship it')
+        self.assertIn('type: ops.runbook', note['text'])  # the text is the Markdown entity
+        self.assertEqual(note['steps'], [
+            {'n': 1, 'text': 'Build first:', 'command': 'make build', 'done': False, 'result': None,
+             'variables': [], 'filled': 'make build', 'missing': []},
+            {'n': 2, 'text': 'Then test:', 'command': 'make test', 'done': False, 'result': None,
+             'variables': [], 'filled': 'make test', 'missing': []},
+        ])
+
+        # note_step ticks a step of the Markdown runbook
+        error, text = tool(self.ctx, 'note_step', id=note_id, step=2, done=True, result='green')
+        self.assertFalse(error)
+        note = json.loads(tool(self.ctx, 'get_note', id=note_id)[1])
+        self.assertEqual(note['steps'][1]['done'], True)
+        self.assertEqual(note['steps'][1]['result'], 'green')
+        self.assertTrue(tool(self.ctx, 'note_step', id=note_id, step=3)[0])
+
+        # the hard rules on the Markdown form: frontmatter required, no lines, markdown + steps refused together
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', markdown='# no frontmatter\n```\nx\n```\n')[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', markdown=markdown, path='a.py', from_line=1, to_line=2)[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', markdown=markdown, steps=[{'text': 's'}])[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', markdown='---\ntype: ops.runbook\n---\n\nno blocks\n')[0])
 
     def test_plugin_problems_and_status(self):
         self.assertEqual(json.loads(tool(self.ctx, 'plugin_status')[1]), {'plugins': [], 'log': []})
@@ -106,9 +235,12 @@ class McpTest(unittest.TestCase):
         note_id = api.put_note(self.ctx, {}, {'worktree': 'main', 'path': '', 'from_line': None, 'to_line': None, 'quote': None, 'text': 'look'})['id']
         api.put_note_edit(self.ctx, {'id': str(note_id)}, {'text': 'look again'})
         notes = api.get_notes(self.ctx, {'w': 'main'})['notes']
-        self.assertEqual([(note['on'], note['text']) for note in notes], [('worktree', 'look again')])
+        # the list endpoint returns summaries (preview, no full text); GET /api/note is the full one
+        self.assertEqual([(note['on'], note['preview']) for note in notes], [('worktree', 'look again')])
+        self.assertEqual(api.get_note(self.ctx, {'id': str(note_id)})['text'], 'look again')
         on_info = api.put_note(self.ctx, {}, {'worktree': 'main', 'path': 'a.py', 'on': 'info', 'from_line': None, 'to_line': None, 'quote': 'Syntax compiles', 'text': 'why?'})['id']
         self.assertEqual(next(note['on'] for note in api.get_notes(self.ctx, {'w': 'main'})['notes'] if note['id'] == on_info), 'info')
+        self.assertEqual(api.get_notes(self.ctx, {'w': 'main', 'ids': str(on_info)})['notes'][0]['id'], on_info)  # the ids filter
         api.put_note_delete(self.ctx, {'id': str(on_info)})
         api.put_note_delete(self.ctx, {'id': str(note_id)})
         self.assertEqual(api.get_notes(self.ctx, {'w': 'main'})['notes'], [])
@@ -121,9 +253,10 @@ class McpTest(unittest.TestCase):
         note_id = json.loads(text)['id']
         error, text = tool(self.ctx, 'reply_note', id=note_id, reply='because')
         self.assertFalse(error)
-        notes = json.loads(tool(self.ctx, 'list_notes')[1])
+        notes = json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook'])[1])
         note = next(n for n in notes if n['id'] == note_id)
-        self.assertEqual((note['text'], note['reply'], note['on'], note['from_line']), ('why?', 'because', 'file', 2))
+        self.assertEqual((note['preview'], note['reply'], note['on'], note['from_line']), ('why?', 'because', 'file', 2))
+        self.assertEqual(json.loads(tool(self.ctx, 'get_note', id=note_id)[1])['text'], 'why?')
         error, _ = tool(self.ctx, 'reply_note', id=note_id, reply='x' * (mcp.MAX_REPLY + 1))
         self.assertTrue(error)  # a reply is at most MAX_REPLY characters
         # A note on code lines has the shorter cap: its reply shows inside the code widget.
@@ -141,6 +274,55 @@ class McpTest(unittest.TestCase):
         tool(self.ctx, 'clear_notes')  # no ids: all
         error, _ = tool(self.ctx, 'add_note', worktree='nowhere', text='x')
         self.assertTrue(error)  # unknown worktree refused
+
+    def test_context_notes(self):
+        # a context is out of the queue: list_notes skips it by default
+        error, text = tool(self.ctx, 'add_note', worktree='main', text='mid-refactor: notes feature', type='context')
+        self.assertFalse(error)
+        context_id = json.loads(text)['id']
+        self.assertEqual(json.loads(tool(self.ctx, 'list_notes')[1]), [])  # the default lists the queue only
+        contexts = json.loads(tool(self.ctx, 'list_notes', types=['context'])[1])
+        self.assertEqual([(n['id'], n['type'], n['state']) for n in contexts], [(context_id, 'context', 'open')])
+        self.assertIn('updated', contexts[0])
+        # a plain note does show in the default listing
+        tool(self.ctx, 'add_note', worktree='main', path='a.py', text='why?')
+        self.assertEqual([n['type'] for n in json.loads(tool(self.ctx, 'list_notes')[1])], ['note'])
+        # close it with set_note_state; clearing it is refused
+        error, text = tool(self.ctx, 'set_note_state', id=context_id, state='done')
+        self.assertFalse(error)
+        self.assertEqual(json.loads(text)['state'], 'done')
+        self.assertEqual(json.loads(tool(self.ctx, 'list_notes', types=['context'])[1])[0]['state'], 'done')
+        error, text = tool(self.ctx, 'clear_notes', ids=[context_id])
+        self.assertTrue(error)
+        self.assertIn('not queue notes', text)
+        self.assertTrue(tool(self.ctx, 'set_note_state', id=context_id, state='weird')[0])  # a real state only
+        note_id = json.loads(tool(self.ctx, 'list_notes')[1])[0]['id']
+        self.assertTrue(tool(self.ctx, 'set_note_state', id=note_id, state='done')[0])  # only a context has one
+        # rewrite it in place via replace (by id — no worktree check, so a note on a gone worktree works too)
+        error, text = tool(self.ctx, 'add_note', text='v2: shipping 0.10', type='context', replace=context_id)
+        self.assertFalse(error)
+        new_id = json.loads(text)['id']
+        contexts = json.loads(tool(self.ctx, 'list_notes', types=['context'])[1])
+        self.assertEqual([(n['id'], n['preview'], n['state']) for n in contexts], [(new_id, 'v2: shipping 0.10', 'open')])
+        self.assertTrue(tool(self.ctx, 'add_note', text='x', replace=9999)[0])  # no such note to replace
+        # delete_note removes any type by id, even on a worktree that no longer exists
+        error, text = tool(self.ctx, 'add_note', worktree='main', text='orphan', type='context')
+        orphan_id = json.loads(text)['id']
+        gone = Path(self.tmp.name) / 'gone'
+        gone.mkdir()  # a root with no checkouts: the worktree is gone
+        self.ctx = dataclasses.replace(self.ctx, worktrees=Worktrees(gone, 1, frozenset()))
+        error, text = tool(self.ctx, 'delete_note', id=orphan_id)
+        self.assertFalse(error)
+        self.assertEqual(json.loads(text), {'deleted': orphan_id})
+        self.assertNotIn(orphan_id, [n['id'] for n in json.loads(tool(self.ctx, 'list_notes', types=['context'])[1])])
+        # the queue sweep still clears only the plain notes
+        self.assertEqual(json.loads(tool(self.ctx, 'clear_notes')[1]), {'cleared': 1})
+        self.assertEqual(len(json.loads(tool(self.ctx, 'list_notes', types=['note', 'runbook', 'context'])[1])), 1)
+        # the hard rules and an unknown type
+        self.assertTrue(tool(self.ctx, 'list_notes', types=['essay'])[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', path='a.py', from_line=1, to_line=1, text='c', type='context')[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', text='', type='context')[0])
+        self.assertTrue(tool(self.ctx, 'add_note', worktree='main', text='c', type='essay')[0])
 
 if __name__ == '__main__':
     unittest.main()

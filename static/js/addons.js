@@ -1,8 +1,8 @@
-// The vendored CodeMirror addons, all loaded in index.html; Worktree → Code editor lists them, each with an
+// The vendored CodeMirror addons, all loaded in index.html; Worktree → Settings → code editor lists them, each with an
 // on/off switch. The state is this browser's (localStorage, like the open tabs); switching one applies to the
 // open editors at once (the options CodeMirror takes live) and to the ones opened after.
 
-import { element } from './dom.js';
+import { element } from '/static/vendor/lgp7/js/index.js';
 
 const STORAGE_KEY = 'code-addons';
 
@@ -112,7 +112,7 @@ function apply() {
   }
 }
 
-// Worktree → Code editor, a page in a tab: one row per addon, label left, switch right.
+// Worktree → Settings → code editor, a section of the page: one row per addon, label left, switch right.
 export function addonRows() {
   return ADDONS.map((addon) => {
     const box = element('input', { type: 'checkbox', 'aria-label': addon.label });

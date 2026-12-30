@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#2b2f3a"/>
+      <stop offset="100%" stop-color="#171a21"/>
+    </radialGradient>
+    <linearGradient id="fur" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e8862a"/>
+      <stop offset="100%" stop-color="#c96a1b"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <ellipse cx="200" cy="360" rx="130" ry="16" fill="#000" opacity="0.35"/>
+  <!-- tail -->
+  <path d="M300 320 q60 10 55 -50 q-3 -35 -30 -40 l-8 22 q18 8 20 28 q4 32 -40 30 z" fill="#151312"/>
+  <path d="M345 232 q10 30 -8 52 l-14 -8 q14 -18 8 -44 z" fill="#e8862a"/>
+  <!-- body -->
+  <path d="M120 340 q-10 -110 80 -110 q90 0 80 110 q-80 22 -160 0 z" fill="url(#fur)"/>
+  <path d="M120 340 q-10 -110 80 -110 l0 110 q-40 12 -80 0 z" fill="#1b1714" opacity="0.9"/>
+  <path d="M165 245 q35 -18 70 0 q-10 40 -35 55 q-25 -15 -35 -55 z" fill="#1b1714"/>
+  <!-- front legs -->
+  <rect x="170" y="300" width="22" height="45" rx="11" fill="#e8862a"/>
+  <rect x="208" y="300" width="22" height="45" rx="11" fill="#e8862a"/>
+  <path d="M170 300 h22 v18 h-22 z" fill="#1b1714"/>
+  <!-- head -->
+  <g>
+    <path d="M118 118 l-14 -52 l52 26 z" fill="#e8862a"/>
+    <path d="M282 118 l14 -52 l-52 26 z" fill="#1b1714"/>
+    <path d="M122 108 l-7 -30 l30 15 z" fill="#f4c7a1"/>
+    <path d="M278 108 l7 -30 l-30 15 z" fill="#f4c7a1"/>
+    <circle cx="200" cy="165" r="78" fill="url(#fur)"/>
+    <!-- tortie patches -->
+    <path d="M200 88 q60 0 78 55 q-30 -18 -78 -18 q-48 0 -78 18 q18 -55 78 -55 z" fill="#1b1714"/>
+    <path d="M132 150 q-16 30 4 58 q22 -8 26 -34 q-16 -16 -30 -24 z" fill="#1b1714"/>
+    <path d="M268 150 q16 30 -4 58 q-22 -8 -26 -34 q16 -16 30 -24 z" fill="#e8862a"/>
+    <path d="M160 210 q40 22 80 0 q-8 26 -40 26 q-32 0 -40 -26 z" fill="#1b1714"/>
+    <path d="M200 118 q22 -8 34 8 q-20 10 -34 -8 z" fill="#1b1714"/>
+    <!-- dead eyes: X X -->
+    <g stroke="#101010" stroke-width="5" stroke-linecap="round" fill="none">
+      <path d="M156 148 l24 24"/><path d="M180 148 l-24 24"/>
+      <path d="M220 148 l24 24"/><path d="M244 148 l-24 24"/>
+    </g>
+    <!-- nose + mouth -->
+    <path d="M192 190 q8 -6 16 0 q-8 10 -8 10 q0 0 -8 -10 z" fill="#e58aa0"/>
+    <path d="M200 200 q0 10 -12 12 M200 200 q0 10 12 12" stroke="#101010" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <!-- tongue out -->
+    <path d="M194 204 q-2 20 10 21 q12 -1 8 -21 z" fill="#e58aa0" stroke="#101010" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M204 209 v10" stroke="#101010" stroke-width="2" stroke-linecap="round"/>
+    <!-- whiskers -->
+    <g stroke="#ddd" stroke-width="1.6" stroke-linecap="round" opacity="0.85">
+      <path d="M150 185 l-46 -6"/><path d="M152 196 l-44 6"/>
+      <path d="M250 185 l46 -6"/><path d="M248 196 l44 6"/>
+    </g>
+  </g>
+</svg>

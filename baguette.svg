@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0%" stop-color="#3a2f28"/>
+      <stop offset="100%" stop-color="#1c1613"/>
+    </radialGradient>
+    <linearGradient id="crust" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e0a458"/>
+      <stop offset="45%" stop-color="#c9822e"/>
+      <stop offset="100%" stop-color="#8f5416"/>
+    </linearGradient>
+    <linearGradient id="slash" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f6d9a8"/>
+      <stop offset="100%" stop-color="#e8b96a"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#bg)"/>
+  <ellipse cx="200" cy="330" rx="160" ry="18" fill="#000" opacity="0.35"/>
+  <!-- board -->
+  <rect x="40" y="290" width="320" height="26" rx="10" fill="#7a5230"/>
+  <rect x="40" y="290" width="320" height="8" rx="4" fill="#96683d"/>
+  <!-- baguette body, diagonal -->
+  <g transform="rotate(-18 200 210)">
+    <rect x="60" y="180" width="280" height="62" rx="31" fill="url(#crust)"/>
+    <rect x="60" y="188" width="280" height="14" rx="7" fill="#f0c084" opacity="0.55"/>
+    <!-- slashes -->
+    <g stroke="url(#slash)" stroke-width="9" stroke-linecap="round">
+      <path d="M105 190 l26 40"/>
+      <path d="M155 186 l26 40"/>
+      <path d="M205 184 l26 40"/>
+      <path d="M255 186 l26 40"/>
+      <path d="M300 192 l24 38"/>
+    </g>
+    <g stroke="#7a4510" stroke-width="2" stroke-linecap="round" opacity="0.6">
+      <path d="M108 191 l20 38"/>
+      <path d="M158 187 l20 38"/>
+      <path d="M208 185 l20 38"/>
+      <path d="M258 187 l20 38"/>
+      <path d="M303 193 l18 36"/>
+    </g>
+    <!-- flour dust -->
+    <circle cx="120" cy="200" r="2.4" fill="#fff" opacity="0.5"/>
+    <circle cx="190" cy="196" r="2" fill="#fff" opacity="0.4"/>
+    <circle cx="270" cy="202" r="2.6" fill="#fff" opacity="0.5"/>
+    <circle cx="320" cy="210" r="2" fill="#fff" opacity="0.4"/>
+  </g>
+  <!-- crumbs -->
+  <circle cx="150" cy="300" r="3" fill="#c9822e"/>
+  <circle cx="210" cy="306" r="2.4" fill="#a86a24"/>
+  <circle cx="255" cy="299" r="2.8" fill="#c9822e"/>
+</svg>

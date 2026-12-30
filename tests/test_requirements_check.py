@@ -14,7 +14,8 @@ class RequirementsCheckTest(unittest.TestCase):
         self.assertEqual(status, 1)
         for section in ('The editor', 'Settings', 'Plugins'):
             self.assertIn(f'\n{section}\n', text)
-        self.assertIn('-> make venv', text)
+        self.assertIn('-> ./lgp7 start', text)
+        self.assertIn('uv.lock', text)
         shipped = {path.stem for path in (requirements_check.PROJECT / 'plugins').glob('*.py')}
         self.assertEqual(shipped - set(requirements_check.NEEDS), set(), 'a shipped plugin missing from requirements_check.NEEDS')
 

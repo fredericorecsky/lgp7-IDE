@@ -18,26 +18,30 @@ THEMES = [
     'elegant', 'duotone-light', 'base16-light', 'dracula', 'monokai', 'nord', 'darcula', 'gruvbox-dark',
     'oceanic-next', 'ayu-dark', 'tomorrow-night-eighties', 'ludicrous', 'ludicrous-light',
 ]
-# Skins: the page around the editor (static/skins.css); none is the plain page.
-SKINS = ['ludicrous', 'none']
-# Vendored (static/fonts.css) or local; a local one not installed falls back to the system monospace.
+# Vendored only (static/fonts.css / static/vendor/fonts): the choices never depend on what a machine has
+# installed. Keep in sync with the @font-face families — test_settings checks it.
 FONTS = [
-    'SF Mono', 'JetBrains Mono', 'IBM Plex Mono', 'Source Code Pro', 'Cascadia Code', 'Ubuntu Mono', 'Fira Code',
-    'Menlo', 'Monaco', 'Courier New', 'VT323', 'Selawik',
+    'JetBrains Mono', 'IBM Plex Mono', 'Source Code Pro', 'Ubuntu Mono', 'Cascadia Code', 'VT323', 'Selawik',
 ]
 # Light or dark: auto follows the OS.
 MODES = ['auto', 'light', 'dark']
+# The accent colour: the Windows Phone 7 accent palette (key → hex in static/js/appearance.js).
+ACCENTS = ['blue', 'brown', 'green', 'lime', 'magenta', 'orange', 'pink', 'purple', 'red', 'teal']
 CHOICES = {
-    'skin': SKINS,
     'mode': MODES,
+    'accent': ACCENTS,
     # The notification bar (what a shortcut did, what a plugin says).
     'notifications': ['on', 'off'],
     # The notification when the files view switches (all files, changed only).
     'files_notice': ['on', 'off'],
     # Whether a changed file's tab also cycles to the file's info view (with its notes), past the blame.
     'diff_info': ['on', 'off'],
+    # Whether headless agent CLI runs get the editor's MCP server (lgp7-ide) at all.
+    'agent_mcp': ['on', 'off'],
     # Which side of the editor a preview (Markdown) shows on in the split view.
     'preview_side': ['left', 'right'],
+    # The app window's device scale factor on Linux (X11 without fractional scaling renders small); 1 is native.
+    'window_scale': [1, 1.25, 1.5, 1.75, 2, 2.5, 3],
     'theme_light': THEMES,
     'theme_dark': THEMES,
     'code_font': FONTS,
@@ -56,27 +60,39 @@ LABELS = {
     'borland': 'Borland (yellow on blue)',
     'ludicrous': 'Ludicrous Good Phone 7',
     'ludicrous-light': 'Ludicrous Good Phone 7, light',
-    'none': 'None (plain)',
     'auto': 'Follow the OS',
     'light': 'Light',
     'dark': 'Dark',
     'on': 'Shown',
     'off': 'Hidden',
+    'blue': 'Blue',
+    'brown': 'Brown',
+    'green': 'Green',
+    'lime': 'Lime',
+    'magenta': 'Magenta',
+    'orange': 'Orange',
+    'pink': 'Pink',
+    'purple': 'Purple',
+    'red': 'Red',
+    'teal': 'Teal',
     'left': 'Left',
     'right': 'Right',
+    '1': '1 (native)',
     'Selawik': 'Selawik (interface)',
     'VT323': 'VT323 (terminal)',
 }
 DEFAULTS = {
-    'skin': 'ludicrous',
     'mode': 'auto',
+    'accent': 'blue',
     'notifications': 'on',
     'files_notice': 'on',
-    'diff_info': 'off',
+    'diff_info': 'on',
+    'agent_mcp': 'on',
     'preview_side': 'right',
+    'window_scale': 1,
     'theme_light': 'ludicrous-light',
     'theme_dark': 'ludicrous',
-    'code_font': 'SF Mono',
+    'code_font': 'JetBrains Mono',
     'code_font_size': 13,
     'panel_font': 'Selawik',
     'panel_font_size': 13,

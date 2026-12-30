@@ -1,4 +1,4 @@
-"""The MCP token from the command line: `make mcp-token`, `make mcp-token-new`, `make mcp-config`.
+"""The MCP token from the command line: `python -m editor.mcp_token [--new|--config]`.
 
 python -m editor.mcp_token            the token (made when missing)
 python -m editor.mcp_token --new      a new token, replacing the old one (a running editor needs a restart)
@@ -15,7 +15,7 @@ def main(argv: list[str]) -> int:
     if '--new' in argv:
         MCP_TOKEN_FILE.unlink(missing_ok=True)
         mcp_token()
-        print(f'New token in {MCP_TOKEN_FILE.name}. Restart the editor (make stop && make run) and give the new token to every MCP client.', file=sys.stderr)
+        print(f'New token in {MCP_TOKEN_FILE.name}. Restart the editor (./lgp7 restart) and give the new token to every MCP client.', file=sys.stderr)
         return 0
     token = mcp_token()
     if '--config' in argv:

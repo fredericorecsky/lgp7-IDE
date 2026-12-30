@@ -1,0 +1,7 @@
+#!/bin/sh
+# The editor's one entry point: ./lgp7 [start|stop|status|open|toggle|restart|logs|check] (no command: the server
+# in the foreground). uv creates .venv from uv.lock (hashes checked) on first use and re-syncs it after a
+# git pull that changed the lock — the background server then runs on that .venv's Python alone.
+here=$(cd "$(dirname "$0")" && pwd)
+command -v uv >/dev/null 2>&1 || { echo "uv is needed: brew install uv (or see https://docs.astral.sh/uv/)" >&2; exit 1; }
+exec uv run --project "$here" --locked --python ">=3.11" python -m editor "$@"

@@ -1,5 +1,6 @@
 """Reading a file as text or as raw bytes, replacing a text file's contents, creating a file or a folder, deleting."""
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -38,9 +39,11 @@ class VersionConflict(ValueError):
 
 
 def version_of(path: Path) -> str:
-    """A token that changes whenever the file does: its modification time and size."""
+    """A token that changes whenever the file does: its modification time, size and a content hash —
+    some filesystems timestamp coarsely enough that a quick same-size rewrite keeps the old time."""
     stat = path.stat()
-    return f'{stat.st_mtime_ns}-{stat.st_size}'
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return f'{stat.st_mtime_ns}-{stat.st_size}-{digest}'
 
 
 def read_text(path: Path, max_bytes: int) -> dict:

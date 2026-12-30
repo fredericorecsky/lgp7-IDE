@@ -16,6 +16,27 @@ def worktree_dir(worktrees: Worktrees, name: str) -> Path:
     return (worktrees.root / name).resolve()
 
 
+def worktree_name_of(worktrees: Worktrees, name_or_path: str) -> str | None:
+    """A worktree by picker name, or by absolute path (the default_worktree setting takes either): the name, or
+    None when nothing matches."""
+    value = str(name_or_path or '').strip()
+    if not value:
+        return None
+    if value in worktrees.names:
+        return value
+    try:
+        wanted = Path(value).expanduser().resolve()
+    except OSError:
+        return None
+    for name in worktrees.names:
+        try:
+            if (worktrees.root / name).resolve() == wanted:
+                return name
+        except OSError:
+            continue
+    return None
+
+
 def resolve_in(base: Path, relative: str) -> Path:
     """`relative` inside `base`, symlinks resolved; refused if it leaves `base` or reaches into `.git`."""
     if '\x00' in relative:

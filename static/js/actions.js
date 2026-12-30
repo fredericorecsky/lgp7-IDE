@@ -3,8 +3,8 @@
 // order. The commit box stays its own section of the empty side (it needs a message).
 
 import { createFolder, deletePath, listActions, runAction, stageAll, stageTracked } from './api.js';
-import { ask } from './components/modal.js';
-import { element } from './dom.js';
+import { ask } from '/static/vendor/lgp7/js/index.js';
+import { element } from '/static/vendor/lgp7/js/index.js';
 import { askDelete, askPath } from './pathpicker.js';
 
 // A tracked file with changes not staged yet: what `git add -u` would take; `git add --all` takes new files too.

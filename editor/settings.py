@@ -32,6 +32,17 @@ class Settings:
     plugins: tuple[str, ...] = ()  # enabled plugins, in order
     hook_timeout_sec: float = 10
     plugin_settings: dict[str, dict] = field(default_factory=dict)  # [plugins.<name>] tables
+    agent_cli: str = 'auto'  # harness binary for Worktree → Agent CLI ('auto': first of vibe, claude on PATH)
+    agent_cli_paths: tuple[str, ...] = ()  # extra harness binaries for the Agent CLI dropdown (full paths)
+    default_worktree: str = ''  # the worktree selected when the editor opens unpinned (name or absolute path)
+    worktree_settings: dict[str, dict] = field(default_factory=dict)  # [worktrees.<name>] tables (harness_cwd)
+    agent_name: str = 'agent'  # the name the Agent CLI chat shows for the agent's messages (read live)
+    agent_enabled: bool = True  # the /api/agent/* endpoints
+    agent_timeout_sec: float = 900.0  # one headless run: 15 minutes
+    agent_max_turns: int = 20  # passed to the CLI
+    agent_max_price: float = 2.0  # passed to the CLI, dollars
+    agent_permission: str = 'edits'  # headless runs: "edits" (safe default), "ask" (yes/no modal per prompt), "all"
+    agent_model: str = ''  # model passed to the CLI; "" = the CLI's default
 
 
 def merge(base: dict, override: dict) -> dict:
@@ -61,6 +72,17 @@ def load_settings(defaults: Path = SETTINGS_FILE, user: Path = USER_SETTINGS_FIL
         plugins=tuple(plugins.get('enabled', ())),
         hook_timeout_sec=float(plugins.get('hook_timeout_sec', 10)),
         plugin_settings={name: value for name, value in plugins.items() if isinstance(value, dict)},
+        agent_cli=str(raw.get('agent_cli', 'auto')),
+        agent_cli_paths=tuple(str(p) for p in raw.get('agent_cli_paths', ())),
+        default_worktree=str(raw.get('default_worktree', '')),
+        worktree_settings={name: value for name, value in raw.get('worktrees', {}).items() if isinstance(value, dict)},
+        agent_name=str(raw.get('agent_name', 'agent')),
+        agent_enabled=bool(raw.get('agent_enabled', True)),
+        agent_timeout_sec=float(raw.get('agent_timeout_sec', 900.0)),
+        agent_max_turns=int(raw.get('agent_max_turns', 20)),
+        agent_max_price=float(raw.get('agent_max_price', 2.0)),
+        agent_permission=str(raw.get('agent_permission', 'edits')),
+        agent_model=str(raw.get('agent_model', '')),
     )
 
 
@@ -102,6 +124,75 @@ def write_root(root: Path, user: Path | None = None) -> None:
         if '[' in lines[key].split('=', 1)[1] and ']' not in lines[key].split('=', 1)[1]:
             last = next((i for i in range(key + 1, len(lines)) if ']' in lines[i]), key)
         lines[key:last + 1] = [line]
+    user.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def read_scalar(name: str, default=None, defaults: Path | None = None, user: Path | None = None):
+    """One top-level scalar, the user file over the defaults file, read per call — changing it needs no restart."""
+    defaults = SETTINGS_FILE if defaults is None else defaults
+    user = USER_SETTINGS_FILE if user is None else user
+    for source in (user, defaults):
+        if source.exists():
+            value = tomllib.loads(source.read_text(encoding='utf-8')).get(name)
+            if value is not None:
+                return value
+    return default
+
+
+def read_worktree_table(name: str, defaults: Path | None = None, user: Path | None = None) -> dict:
+    """The [worktrees."<name>"] table, the user file's over the defaults file's, read per call."""
+    defaults = SETTINGS_FILE if defaults is None else defaults
+    user = USER_SETTINGS_FILE if user is None else user
+    merged: dict = {}
+    for source in (defaults, user):
+        if source.exists():
+            table = tomllib.loads(source.read_text(encoding='utf-8')).get('worktrees', {})
+            if isinstance(table, dict) and isinstance(table.get(name), dict):
+                merged.update(table[name])
+    return merged
+
+
+def write_scalar(key: str, value, user: Path | None = None) -> None:
+    """Set one top-level scalar key in settings.user.toml, replacing that one key's line; the rest of the
+    file, comments included, stays as it is."""
+    user = user or USER_SETTINGS_FILE
+    line = f'{key} = {json.dumps(value)}'
+    lines = user.read_text(encoding='utf-8').splitlines() if user.exists() else []
+    tables = next((i for i, entry in enumerate(lines) if entry.lstrip().startswith('[') and '=' not in entry and entry.strip().endswith(']')), len(lines))
+    key_line = next((i for i in range(tables) if lines[i].split('=')[0].strip() == key), None)
+    if key_line is None:
+        lines.insert(tables, line)
+        if tables < len(lines) - 1:
+            lines.insert(tables + 1, '')
+    else:
+        lines[key_line] = line
+    user.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+
+def write_agent_cli(value: str, user: Path | None = None) -> None:
+    """Set the top-level `agent_cli` key in settings.user.toml."""
+    write_scalar('agent_cli', value, user)
+
+
+def write_worktree_key(worktree: str, key: str, value, user: Path | None = None) -> None:
+    """Set one key of the [worktrees."<worktree>"] table in settings.user.toml, adding the table at the end when
+    missing; the rest of the file, comments included, stays as it is."""
+    user = user or USER_SETTINGS_FILE
+    header = f'[worktrees.{json.dumps(worktree)}]'
+    line = f'{key} = {json.dumps(value)}'
+    lines = user.read_text(encoding='utf-8').splitlines() if user.exists() else []
+    start = next((i for i, entry in enumerate(lines) if entry.strip() == header), None)
+    if start is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ([''] if lines else []) + [header, line]
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith('[') and '=' not in lines[i] and lines[i].strip().endswith(']')), len(lines))
+        key_line = next((i for i in range(start + 1, end) if lines[i].split('=')[0].strip() == key), None)
+        if key_line is None:
+            lines.insert(start + 1, line)
+        else:
+            lines[key_line] = line
     user.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 

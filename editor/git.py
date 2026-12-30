@@ -250,6 +250,40 @@ def stash(repo: Path, relative: str) -> str:
     return message
 
 
+def rm(repo: Path, relative: str) -> None:
+    """git rm: the file out of the index and off disk. An untracked file is simply unlinked — git has nothing to
+    remove. The path is literal, never a pattern."""
+    if _run(repo, 'ls-files', '--', relative).strip():
+        _run(repo, '--literal-pathspecs', 'rm', '-f', '--', relative)
+    else:
+        (repo / relative).unlink(missing_ok=True)
+
+
+def ignore(repo: Path, relative: str) -> bool:
+    """Append /<relative> to the repo's .gitignore unless it is already there; True when a line was added. Only
+    untracked files become ignored — a tracked file stays tracked."""
+    gitignore = repo / '.gitignore'
+    line = f'/{relative}'
+    lines = gitignore.read_text(encoding='utf-8').splitlines() if gitignore.exists() else []
+    if line in lines:
+        return False
+    with gitignore.open('a', encoding='utf-8') as stream:
+        if lines and lines[-1].strip():
+            stream.write('\n')
+        stream.write(line + '\n')
+    return True
+
+
+def mv(repo: Path, relative: str, new_relative: str) -> None:
+    """git mv for a tracked file, a plain move (with the target's folders made) for an untracked one."""
+    if _run(repo, 'ls-files', '--', relative).strip():
+        _run(repo, '--literal-pathspecs', 'mv', '--', relative, new_relative)
+    else:
+        target = repo / new_relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(repo / relative, target)
+
+
 def commit(repo: Path, message: str, only: list[str] | None = None) -> str:
     """Commit what is staged, with the user's own identity and hooks; the new commit's short hash. With only, commit
     just those paths (as staged), leaving anything else staged for later."""

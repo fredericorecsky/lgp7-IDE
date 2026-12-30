@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <!-- LGP7 pin icon (upstream candidate for ludi's icons/): flat Metro pushpin, one colour, currentColor. -->
+  <symbol id="pin" viewBox="0 0 24 24">
+    <path fill="currentColor" d="M7 2h10a1 1 0 0 1 1 1v6h-4.5v4h-3V9H6V3a1 1 0 0 1 1-1z"/>
+    <path fill="currentColor" d="M11 14h2v5.6L12 22l-1-2.4V14z"/>
+  </symbol>
+</svg>

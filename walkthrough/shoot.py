@@ -15,8 +15,8 @@ How the walkthrough shots are made (see walkthrough/README.md):
 4. A demo checkout (zz-walkthrough-demo, one commit + two modified files) is created under
    <base>/github.com when missing, for the changed/diff/commit/note shots.
 
-Run from the repo root:  make walkthrough     (or: .venv/bin/python walkthrough/shoot.py)
-Needs Chromium or Chrome installed and the editor's venv (make venv). Stdlib only otherwise.
+Run from the repo root:  python walkthrough/shoot.py   (after ./lgp7 start)
+Needs Chromium or Chrome installed. Stdlib only otherwise.
 """
 
 import argparse
@@ -289,7 +289,7 @@ def main():
             (args.out / name).write_bytes(data)
             import re
             for m in re.finditer(r'/home/\S+', ev('document.body.innerText') or ''):
-                if not m.group(0).startswith('/home/frederico/Desktop/github.com'):
+                if not m.group(0).startswith(str(Path.home() / 'Desktop' / 'github.com')):
                     leaks.append((name, m.group(0)[:80]))
             print(f'shot: {name}  {len(data)} bytes  mode={ev("document.documentElement.dataset.mode")}')
 

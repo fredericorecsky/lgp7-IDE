@@ -1,5 +1,6 @@
-"""The plugin loop: loads the enabled plugins from plugins/, runs their hooks inside API calls, and hands them
-events from a queue on one worker thread. See docs/plugins.md.
+"""The plugin loop: loads the enabled plugins from plugins_user/ and plugins/ (a name resolves in the user folder
+first, so a user plugin can shadow a shipped one), runs their hooks inside API calls, and hands them events
+from a queue on one worker thread. See docs/plugins.md.
 
 A plugin that cannot load, or whose check() fails, is unavailable: never called. A call that raises or times out
 marks the plugin failing and is skipped; its next successful call clears that. Neither stops the editor or a save.
@@ -24,7 +25,11 @@ from types import ModuleType
 
 from editor.plugin_api import Event, FileInfo, PluginAPI, Problem, PullRequest, Section
 
-PLUGINS_DIR = Path(__file__).resolve().parent.parent / 'plugins'
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+PLUGINS_DIR = PROJECT_DIR / 'plugins'
+# The user's own plugins (git-ignored, like settings.user.toml): drop <name>.py here and list the name in
+# [plugins] enabled, and it loads — resolved before plugins/, so it can shadow a shipped plugin of the same name.
+USER_PLUGINS_DIR = PROJECT_DIR / 'plugins_user'
 NAME = re.compile(r'[a-z_][a-z0-9_]*')
 
 
@@ -42,6 +47,18 @@ def describe(name: str, folder: Path = PLUGINS_DIR) -> str:
         return ast.get_docstring(ast.parse(path.read_text(encoding='utf-8'))) or ''
     except (SyntaxError, UnicodeDecodeError, ValueError):
         return ''
+
+
+def find(name: str, folder: Path = PLUGINS_DIR, user_folder: Path = USER_PLUGINS_DIR) -> Path | None:
+    """A plugin's file by name: the user folder first (a user plugin shadows a shipped one), then `folder`;
+    None when neither has it or the name is not a plain lower-case identifier."""
+    if not NAME.fullmatch(name):
+        return None
+    for directory in (user_folder, folder):
+        path = directory / f'{name}.py'
+        if path.is_file():
+            return path
+    return None
 LOG_LINES = 500
 logger = logging.getLogger(__name__)
 
@@ -67,7 +84,7 @@ class _Plugin:
 class Plugins:
     def __init__(
         self, names, settings_by_name: dict, timeout_sec: float, on_change, folder: Path = PLUGINS_DIR,
-        on_handled=None, on_worktree_change=None, on_notify=None,
+        user_folder: Path = USER_PLUGINS_DIR, on_handled=None, on_worktree_change=None, on_notify=None,
     ):
         """on_change(file) runs when a file's problems change, on_change(None) when a plugin's status does;
         on_handled(event) once every plugin has handled an event; on_worktree_change(worktree) when a worktree's
@@ -84,6 +101,7 @@ class Plugins:
         self._queue: queue.Queue[Event] = queue.Queue()
         self._plugins: list[_Plugin] = []
         self._folder = folder
+        self._user_folder = user_folder
         self._settings_by_name = settings_by_name
         self._on_notify = on_notify or (lambda plugin, text: None)
         for name in names:
@@ -93,12 +111,12 @@ class Plugins:
     def _add(self, name: str) -> None:
         plugin = _Plugin(name, PluginAPI(name, self._settings_by_name.get(name, {}), self._store, self._store_worktree, self._note, self._on_notify))
         self._plugins.append(plugin)
-        self._load(plugin, self._folder)
+        self._load(plugin)
 
-    def _load(self, plugin: _Plugin, folder: Path) -> None:
-        path = folder / f'{plugin.name}.py'
-        if not NAME.fullmatch(plugin.name) or not path.is_file():
-            self._set_status(plugin, 'unavailable', f'no plugin file plugins/{plugin.name}.py')
+    def _load(self, plugin: _Plugin) -> None:
+        path = find(plugin.name, self._folder, self._user_folder)
+        if path is None:
+            self._set_status(plugin, 'unavailable', f'no plugin file {self._user_folder.name}/{plugin.name}.py or {self._folder.name}/{plugin.name}.py')
             return
         try:
             spec = importlib.util.spec_from_file_location(f'editor_plugins.{plugin.name}', path)
@@ -109,7 +127,8 @@ class Plugins:
             self._set_status(plugin, 'unavailable', f'did not load: {error!r}')
             return
         plugin.module = module
-        self._note(plugin.name, f'loaded from plugins/{plugin.name}.py')
+        where = path.relative_to(PROJECT_DIR) if PROJECT_DIR in path.parents else path
+        self._note(plugin.name, f'loaded from {where}')
         check = getattr(module, 'check', None)
         if check:
             reason = self._call(plugin, check)
@@ -215,22 +234,24 @@ class Plugins:
         return [plugin.name for plugin in self._plugins]
 
     def catalogue(self) -> list[dict]:
-        """Every shipped plugin, enabled or not, and any enabled one without a file: {name, enabled, status,
-        message, description}. Disabled plugins are described from their docstring, never imported."""
+        """Every plugin in plugins_user/ and plugins/, enabled or not, and any enabled one without a file:
+        {name, enabled, status, message, description, user}. Disabled plugins are described from their docstring,
+        never imported."""
         loaded = {plugin.name: plugin for plugin in self._plugins}
-        names = sorted(set(shipped(self._folder)) | set(loaded))
+        names = sorted(set(shipped(self._user_folder)) | set(shipped(self._folder)) | set(loaded))
         return [{
             'name': name,
             'enabled': name in loaded,
             'status': loaded[name].status if name in loaded else 'off',
             'message': loaded[name].message if name in loaded else '',
-            'description': describe(name, self._folder),
+            'description': describe(name, self._user_folder) or describe(name, self._folder),
+            'user': (self._user_folder / f'{name}.py').is_file(),
         } for name in names]
 
     def set_enabled(self, name: str, on: bool) -> None:
-        """Load a shipped plugin now, or drop one: its problems and worktree facts go with it."""
-        if name not in shipped(self._folder):
-            raise ValueError(f'no shipped plugin named {name}')
+        """Load a plugin (shipped or the user's own) now, or drop one: its problems and worktree facts go with it."""
+        if find(name, self._folder, self._user_folder) is None:
+            raise ValueError(f'no plugin named {name}')
         present = name in self.enabled()
         if on and not present:
             self._add(name)

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from editor.paths import PathRefused, resolve_in, worktree_dir
+from editor.paths import PathRefused, resolve_in, worktree_dir, worktree_name_of
 from editor.worktrees import Worktrees, find_worktrees
 
 
@@ -42,6 +42,14 @@ class WorktreesAndPathsTest(unittest.TestCase):
         for name in ('not_a_repo', '..', '/etc', 'main/../not_a_repo'):
             with self.assertRaises(PathRefused):
                 worktree_dir(self.worktrees, name)
+
+    def test_worktree_name_of_takes_a_name_or_an_absolute_path(self):
+        self.assertEqual(worktree_name_of(self.worktrees, 'main'), 'main')
+        self.assertEqual(worktree_name_of(self.worktrees, str(self.root / 'main')), 'main')
+        self.assertEqual(worktree_name_of(self.worktrees, str(self.root / 'infrastructure' / 'branch_a')), 'infrastructure/branch_a')
+        self.assertIsNone(worktree_name_of(self.worktrees, ''))
+        self.assertIsNone(worktree_name_of(self.worktrees, 'nope'))
+        self.assertIsNone(worktree_name_of(self.worktrees, str(self.root / 'not_a_repo')))
 
     def test_resolves_inside_the_worktree(self):
         base = worktree_dir(self.worktrees, 'main')

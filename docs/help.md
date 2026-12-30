@@ -10,7 +10,8 @@ notes left for the model, and answers when asked ([MCP](mcp.md)).
 
 More: [Quickstart](../QUICKSTART.md) (install and run) · [Plugins](plugins.md) (what they do, writing one) ·
 [MCP](mcp.md) (the model's side) ·
-[Design](../DESIGN.md) (the interface and its look) · [Guidelines](../GUIDELINES.md) (the code's rules).
+[Design](../DESIGN.md) (the interface and its look) · [Guidelines](../GUIDELINES.md) (the code's rules) ·
+[Open source](opensource.md) (every vendored component and its licence, and a thank-you).
 
 [First run](#first-run) · [Layout](#layout) · [Menus](#menus) · [File tree](#file-tree) · [Tabs](#tabs) · [Saving](#saving) ·
 [Changes on disk](#changes-on-disk) · [Diffs](#diffs) · [Markdown](#markdown) · [Action screen](#action-screen) ·
@@ -34,18 +35,18 @@ action screen.
 Section titles open their menus, as a page over the right column: the title's name, then its items, and beside them
 what the item under the pointer (or the keyboard focus) does. A choice, a click beside the items or Escape closes
 it; a toggle flips in place. The selection menu (a right-click) stays small, beside the pointer. Choosing **Plugins**,
-**Appearance**, **Code editor**, **Shortcuts**, **Notes** or **Help** opens that page over the action screen too — above the menu, not as a
+**Settings**, **Notes**, **Agent CLI** or **Help** opens that page over the action screen too — above the menu, not as a
 tab: its **←** back button, a click outside or Escape returns to the menu, and another click outside to the action
 screen.
 
 | Title | Items |
 |---|---|
-| Worktree | Change the root; Rescan the root for checkouts; Plugins; Appearance; Code editor; Shortcuts; Notes; Help |
+| Worktree | Change the root; Rescan the root for checkouts; Plugins; Settings; Notes; Agent CLI; Help |
 | Files | All files; Changed only; Refresh; Notify on switch (a toggle). Under its name: the shortcut that switches the view |
 
 Server settings (root, scan depth, port, plain folders, plugins, shortcuts) live in `settings.toml`, overridden
 by `settings.user.toml`, and take effect on restart. Beside them, git-ignored, the editor keeps its own SQLite file
-`lgp7-ide.db` — one per installation — where what survives a restart is stored (today the LLM notes).
+`lgp7-ide.db` — one per installation — where what survives a restart is stored (today the LLM notes and the agent session ids).
 
 ## File tree
 
@@ -151,7 +152,7 @@ When the page regains focus, every open file tab is compared with the disk.
 ## Markdown
 
 - Opens split: editor and preview side by side — preview on the right by default, on the left with
-  Appearance → Preview side → Left. A click on the active tab cycles split → preview → file; the tab label
+  Settings → appearance → Preview side → Left. A click on the active tab cycles split → preview → file; the tab label
   shows `preview` or `file`.
 - The preview renders the saved file, not unsaved edits. It refreshes on save and on reload.
 - Front matter is shown as a key/value table.
@@ -159,6 +160,8 @@ When the page regains focus, every open file tab is compared with the disk.
   plain text. Images are not displayed.
 - Mermaid code blocks render as diagrams; a broken block shows its error without affecting the others. A page to
   try them: `tests/fixtures/preview-check.md`.
+- Every code block has a **copy** button (top right) that copies the block's code; the same button is on the code
+  blocks of the Help documents.
 
 ## Action screen
 
@@ -219,7 +222,7 @@ Server-side checks and formatters enabled in the settings; reference: `docs/plug
   plan or its text: summary and each resource's action, never values), `dockerfile` (instructions, stages, ports,
   user; on this machine: recent builds, their images and containers, base images), `compose` (validity,
   services, networks, volumes; never environments; whether the project runs, container by container), `sql`
-  (PostgreSQL 18 syntax while typing and on save; statements; needs `make plugins-venv`), `ruff` (with the
+  (PostgreSQL 18 syntax while typing and on save; statements; needs `uv sync --project plugins`), `ruff` (with the
   worktree's ruff configuration: violations underlined in amber on changed lines, a summary by rule, whether
   `ruff format` would change the file), `makefile` (targets with their descriptions, prerequisites
   and commands; the default goal), `ssh_keys` (SSH and PGP keys, SSH certificates, authorized_keys and
@@ -243,11 +246,13 @@ Server-side checks and formatters enabled in the settings; reference: `docs/plug
 
 **Terminal** on the action screen opens a shell in a terminal tab, running in the worktree's directory. The frontend
 is xterm.js (vendored, MIT, loaded on first use); the backend is a PTY from Python's stdlib (`editor/term.py`), with
-input as POSTs and output as a long poll — no WebSocket. The editor only listens on 127.0.0.1 and every API request
-carries its header, so the terminal is reachable from this machine's browser and nothing else.
+input as PUTs and output on the page's ONE SSE stream (`GET /api/stream`, fanned out by the bus in
+`editor/bus.py`) that carries all terminals and the session commands together — HTTP/1.1 allows only six
+connections per host, so a long poll per terminal would queue every other request behind it. The editor only listens on 127.0.0.1 and every API
+request carries its header, so the terminal is reachable from this machine's browser and nothing else.
 
 - `TERM=xterm-256color` and `COLORTERM=truecolor` are set, and resizes are propagated (`TIOCSWINSZ`), so vim, less
-  and **tmux** work in it. The terminal takes the code font and size from Appearance; **Alt+R** (`term_wrap`) toggles
+  and **tmux** work in it. The terminal takes the code font and size from Settings → appearance; **Alt+R** (`term_wrap`) toggles
   word wrap in the active terminal tab.
 - There is **one terminal per worktree**: opening the terminal anywhere (the action, **Ctrl+``** / `term_show`)
   attaches to the one already running there instead of starting another. Closing the tab only detaches — the shell
@@ -264,20 +269,79 @@ An LLM note attaches a remark to lines of a file, a file, or the worktree, for w
 
 - Left from the [selection menu](#selection-menu) (on the selected lines of a file or a diff, or on text selected
   in a file's `info` view, quoted and marked `on: info`), or from the information panel (on the worktree). Cmd/Ctrl+Enter submits.
-- The information panel lists the last 3; a click opens the note to edit or delete it. **Worktree → Notes**
-  lists every note on the worktree, oldest first — each one clickable to edit or delete, and an **Add a note**
-  button leaves a new one.
+- The information panel lists the last 3; a click opens the note to edit or delete it. **Worktree → Notes** is a
+  panorama (the vendored ludicrama): the notes list is one section — **Add a note** leaves a new one on the
+  worktree, and the table (where, the note, the model's reply, oldest first) is its content; a click on a row pans
+  the strip horizontally to the opened note, whose section title is the note's type. ← (or a pan left) goes back.
+  Every note shows its **id** (`#22 the worktree`, `#31 editor/server.py:12-14`) — the same id the MCP tools take
+  (`get_note`, `delete_note`, `note_step`, …). The lists show summaries only (a preview, a runbook's `m/n done`);
+  the full text is loaded when a note is opened, so a long list of runbooks never slows the page down.
+- Every note has a type: `note` (the default) or `runbook`. A **runbook** is a Markdown entity: over MCP, `add_note`
+  with `markdown` starting with a frontmatter block `---
+type: ops.runbook
+---` (title in frontmatter `title:` or the first `#` heading) — every fenced code block in the body is a step's
+  command, the paragraph (or heading) right before the block what the command does. Equivalently, `title` + `steps`
+  (each `{text: brief, command?}`) is serialized to the same Markdown. In the table a runbook is not expanded —
+  the row shows the title, `m/n done`, and a `runbook` tag; a click opens it as **that Markdown page beside a
+  terminal of its own for the note** — the terminal persists while the note exists (reopening the note, even in
+  another window, attaches to the same shell; clearing the note ends it): each code block is a step, with
+  a done checkbox and a **result** field in the block's header next to the **copy** button — clicking copy also
+  ticks the step done — and the pasted output shows as a quote under the block. `note_step` sets a step's
+  done/result by the note's id and the step's `n`; editing the note edits its Markdown; `add_note` with
+  `replace: <id>` swaps a whole runbook in one call, and `clear_notes` clears it whole. The panel counts it as one
+  note. A Markdown **file** with the same frontmatter opens as a tab in the same screen (runbook → file → info
+  cycle); there the step state lives in memory only — the file is never written — while the tab's terminal is
+  kept per file while the editor runs, even across tab closes and worktree switches (kill it on the Terminals
+  page; the next open starts a fresh one).
 - On a diff, the quote uses `-` for HEAD and `+` for the working copy; line numbers are the working copy's where
   present. The note is marked `on: diff`.
 - Any number of notes per file. The server keeps the latest 200 in its database file (`lgp7-ide.db`, beside the
   settings, git-ignored): a restart keeps them.
 - The MCP client is not notified; it reads notes when asked, and clears each one once handled.
 
+## The agent CLI (Worktree → Agent CLI)
+
+A chat page that runs the agent CLI on this system headlessly: each question is one `vibe -p … --output json`
+(or `claude -p … --output-format json`) with the worktree as its working directory. Answers land above as Markdown (code blocks copyable),
+the footer box asks; under each answer the run's tokens/cost and session. A fresh run's prompt carries the context
+the editor knows (branch, changed files, open LLM notes, a pointer to the editor MCP) plus an optional `/skill`
+prefix; a follow-up resumes the session id kept for the worktree (the classic `VIBE_CLI=python` CLI takes
+`-p --resume`; the Rust TUI build does not) and only sends the question — the session already has the context.
+The page's title names the worktree, and each worktree has its own agent
+session — different worktrees run in parallel, one run per worktree at a time (`POST /api/agent/reset` forgets a
+worktree's stored id; the page's header line shows the permission, model and MCP state in effect). What a run may do
+without asking is the **headless agent permission** dropdown (Settings → behaviours; `agent_permission` in
+`settings.user.toml`, applied at once, no restart): **edits** (the default) allows the read-only tools, file edits
+and the editor's MCP, and denies the rest — claude runs with `--permission-mode acceptEdits --allowedTools
+Read,Glob,Grep,LS,WebSearch,WebFetch,mcp__lgp7-ide__*`, vibe with `--agent accept-edits --enabled-tools
+read,glob,grep,ls,edit,write,multi_edit,web_fetch,web_search,mcp__lgp7-ide__*` (so `ls` yes, arbitrary bash no);
+**ask** sends every other tool call to the editor's MCP `approve` tool, shown as a yes/no modal on the page
+(claude `--permission-prompt-tool mcp__lgp7-ide__approve`; a headless vibe run has no approval UI, so for vibe
+`ask` resolves every prompt to deny — use **edits** or **all** with vibe); **all** auto-approves everything, bash included
+(`vibe --auto-approve`, `claude --permission-mode bypassPermissions`) — headless has no approval dialog of its own,
+and without auto-approving, every "ask" tool would be denied. Whether a run gets this editor's MCP server at all is
+the **agent MCP** switch on the same behaviours tab (`agent_mcp`, default on): on, a claude run is given a per-run
+`--mcp-config` file with only the lgp7-ide server — its token as `Bearer ${LGP7_MCP_TOKEN}`, never written to the
+file — plus `--strict-mcp-config`; vibe has no per-run MCP flag, so it uses its own config either way (add the server
+once with `python -m editor.mcp_token --config`). Either way, the MCP token reaches the agent only
+through the `LGP7_MCP_TOKEN` environment variable, so it can call this editor's MCP tools back. The rest of the
+settings live in `settings.user.toml` (MCP `set_setting` writes them, no restart):
+`agent_cli` ("auto": first of vibe, claude on PATH, or a binary/path; extra choices via the `agent_cli_paths`
+list), `agent_name` (the nickname the chat shows next to the agent's messages), `agent_model` (the model the CLI
+runs; empty: the CLI's own default), `agent_enabled`, `agent_timeout_sec`,
+`agent_max_turns` (vibe only), `agent_max_price` (vibe `--max-price`, claude `--max-budget-usd`). Per worktree, a
+`[worktrees."<name>"]` table can set `harness_cwd` — the folder the harness starts in for that worktree (default: the
+worktree itself), e.g. a parent directory when the editor is started from one holding several checkouts. Setting
+`harness_cwd_global = true` on the default worktree's table makes its `harness_cwd` the start dir of every worktree's
+harness runs — one place to start the harness from (MCP `set_setting` can set both). And
+`default_worktree` (top level) picks the worktree the editor opens on when the browser has none pinned — a name or
+an absolute path; the `default_worktree` shortcut (Ctrl+Shift+1) jumps to it.
+
 ## MCP
 
 The editor is an MCP server: any MCP client (an LLM tool, a coding assistant, a chat app with MCP) can connect.
-Why and how it fits beside an LLM harness, and setting it up: [MCP](mcp.md). `make mcp-config` prints a client
-configuration with the token filled in; `make mcp-token-new` replaces the token.
+Why and how it fits beside an LLM harness, and setting it up: [MCP](mcp.md). `python -m editor.mcp_token --config`
+prints a client configuration with the token filled in; `python -m editor.mcp_token --new` replaces the token.
 
 | | |
 |---|---|
@@ -314,21 +378,31 @@ Tools load when the client connects: after the editor gains a tool, reconnect th
 
 | Action | Default | Does |
 |---|---|---|
-| `mode` | Alt+M | switch regular mode (All files) and change mode (Changed only) |
-| `close_tab` | Alt+W | close the active tab, as its × does (same prompts) |
-| `cycle_tab` | Alt+T | cycle the active tab's views, as a click on it does |
-| `llm_note` | Alt+N | an LLM note on the selection or the file; with no tab open, on the worktree |
-| `stage_close` | Alt+A | change mode only: stage the active tab's file and close it, no prompt, then open the next file with unstaged changes (path order, wrapping; a diff, or the file when new) to review the changes one by one; unsaved edits are saved first (a refused save stops it) |
-| `term_wrap` | Alt+R | toggle word wrap in the active terminal tab |
-| `editor_wrap` | Alt+L | toggle word wrap (line wrapping) in the text editors; kept in this browser (localStorage) |
+| `mode` | Ctrl+Shift+M | switch regular mode (All files) and change mode (Changed only) |
+| `close_tab` | Ctrl+Shift+X | close the active tab, as its × does (same prompts) |
+| `cycle_tab` | Ctrl+Shift+Y | cycle the active tab's views, as a click on it does |
+| `llm_note` | — | an LLM note on the selection or the file; with no tab open, on the worktree (unbound by default; the selection menu and the panel's Add a note leave one too) |
+| `notes` | Ctrl+Shift+H | the Notes page: every LLM note on the worktree as a table |
+| `ai` | Ctrl+Shift+K | the Agent CLI page: a client for the agent CLI on the system, run headlessly in this worktree (one run per question) |
+| `stage_close` | Ctrl+Shift+A | change mode only: stage the active tab's file and close it, no prompt, then open the next file with unstaged changes (path order, wrapping; a diff, or the file when new) to review the changes one by one; unsaved edits are saved first (a refused save stops it). When nothing is left to review and only terminal tabs are open, they are detached (the shell keeps running, as Ctrl+`` does) and the action screen with the commit box shows |
+| `actions` | Ctrl+Shift+E | show the action screen for the current worktree: close its tabs (a dirty one asks), so the empty side with the mode pivot, the actions and the commit box shows. Combine with a `[worktree_shortcuts]` combination for a given worktree's action screen |
+| `term_wrap` | Ctrl+Shift+U | toggle word wrap in the active terminal tab |
+| `editor_wrap` | Ctrl+Shift+L | toggle word wrap (line wrapping) in the text editors; kept in this browser (localStorage) |
 | `term_show` | ``Ctrl+` `` | attach the worktree's terminal tab (the one running there, started if it is not) |
+| `default_worktree` | Ctrl+Shift+1 | open the default worktree (the `default_worktree` setting; toasts when it is not set) |
 
-Worktree → **Shortcuts** opens the page that edits them: one field per action, one row per worktree shortcut, an
+A **file, diff or terminal tab can be pinned** (the pin button on its tab header, the flat pin icon): a pinned tab stays
+open when you switch to another worktree — it keeps its own worktree and file. Unpin it to let the switch close it.
+The × and the `actions` shortcut still close a pinned tab.
+
+Worktree → **Settings** → **shortcuts** opens the section that edits them: one field per action, one row per worktree shortcut, an
 add row at the end. Each change is written to `settings.user.toml` (tables `[shortcuts]` and `[worktree_shortcuts]`)
 at once and the keys follow at once — no reload. A combination is modifiers (`Ctrl`, `Alt`, `Shift`, `Meta`) and one
 key joined by `+` (`"Ctrl+Shift+K"`, `"F6"`); an empty field removes the shortcut, and an invalid one is refused
-with why. Letters and digits match the physical key, so Alt+M works on a Mac. Shortcuts are ignored while a dialog
-is open.
+with why. Letters and digits match the physical key (`event.code`), so the defaults work on a Mac, and Caps Lock
+makes no difference — but Shift is a modifier, so `Ctrl+Shift+I` and `Ctrl+Shift+i` are the same combination.
+Choosing one Chrome keeps for itself (`Ctrl+T`, `Ctrl+Shift+I`, …) shows a warning under the field: the page may
+never receive such a key. Shortcuts are ignored while a dialog is open.
 
 Table `[worktree_shortcuts]` jumps straight to a worktree: `"Alt+P" = "git.frederico.me/editor"` makes Alt+P switch
 the picker to that worktree (named as the picker lists it; a worktree not under the current root only gets a
@@ -338,27 +412,35 @@ the local settings — per installation, so changing the scanned root keeps them
 
 A shortcut whose effect may not show on screen says what it did in a notification bar across the top, gone
 after a few seconds: switching the files view (*all files*, *changed only*) is one, by Alt+M or by the Files menu;
-Files → Notify on switch (or Appearance → Files view notification) turns that one off. Plugins may use the same
-bar (headed by the plugin's name). Worktree → Appearance → Notifications hides them all.
+Files → Notify on switch (or Settings → appearance → Files view notification) turns that one off. Plugins may use the same
+bar (headed by the plugin's name). Worktree → Settings → appearance → Notifications hides them all.
 ## Display
 
-- Worktree → Appearance opens a page in a tab; each change applies at once. It sets the **skin** of the page: Ludicrous Good Phone 7 (the default: big thin lowercase
-  headings, the action screen as a plain list, bordered buttons only in dialogs) or None (the plain page).
+- Worktree → **Settings** opens one page with pivot tabs on top — **appearance**, **behaviours**, **code editor**,
+  **shortcuts**; each change applies at once. The page's look is the LGP7 design
+  (vendored `static/vendor/lgp7`, always on: big thin lowercase headings, the action screen as a plain list).
+- **Accent colour** (appearance tab): one of the Windows Phone 7 accents — blue (the default), brown, green, lime,
+  magenta, orange, pink, purple, red, teal. It recolors links, switches, the current tab and marks at once.
 - **Light or dark**: Follow the OS (the default), Light or Dark. It applies to the page, the editor themes (the
   light-mode or the dark-mode one) and the Markdown preview.
 - **Preview side**: which side of a split view a preview is on — Right (the default) or Left. It applies to anything
   with a preview (today Markdown), at once, without a restart.
-- Worktree → **Code editor** opens a page listing the vendored CodeMirror addons (folding, search, bracket matching,
+- **Window scale** (Linux app window): 1 is native; 1.25, 1.5, 1.75, 2, 2.5 or 3 pass `--force-device-scale-factor`
+  to the Chromium window — for X11 displays without fractional scaling, where the UI renders small. macOS scales
+  natively, so the flag is Linux-only. Applies the next time the app window opens.
+- The **behaviours** tab lists the switches that change how the editor acts — file info on changed-file tabs, whether
+  agent CLI runs get the editor's MCP server — and the **headless agent permission** dropdown (edits / ask / all,
+  see *The agent CLI* below). Each change is kept in `settings.user.toml` and applies at once.
+- The **code editor** tab lists the vendored CodeMirror addons (folding, search, bracket matching,
   completion…), each with an on/off switch. The switches are kept in this browser (localStorage), not on the server;
   flipping one applies to the open editors at once. Code folding is on by default (gutter markers, Ctrl-Q).
-- It also sets the editor's colour theme for each OS mode (any theme in either: Ludicrous Good Phone 7 and its
-  light version are the defaults and match the skin, plus Gray, Solarized light and dark, Hacker, Borland and more) and
+- It also sets the editor's colour theme for each OS mode (any theme in either: the two Ludicrous Good Phone 7
+  ones are the defaults and match the page, plus Gray, Solarized light and dark, Hacker, Borland and more) and
   the code font and size (editor and diffs), and the left panel's font and size (worktree picker, file tree).
   Changes apply to open tabs at once and are saved in
-  `settings.user.toml` (`[appearance]`). JetBrains Mono, IBM Plex Mono, Source Code Pro, Cascadia Code, Ubuntu
-  Mono, VT323 (a terminal font) and Selawik (an open font with Segoe UI's metrics, the default panel font)
-  come with the editor; SF Mono, Fira Code, Menlo, Monaco and Courier New are
-  used when installed, else the system monospace.
+  `settings.user.toml` (`[appearance]`). Only vendored fonts are offered — JetBrains Mono, IBM Plex Mono,
+  Source Code Pro, Cascadia Code, Ubuntu Mono, VT323 (a terminal font) and Selawik (an open font with Segoe UI's
+  metrics, the default panel font), all shipped in `static/vendor/fonts`.
   Mermaid diagrams take the mode when they render.
 - The server names each file's language by file name, then extension, then the `#!` line; colours and language
   plugins follow it. PEM files (`.pem`, `.crt`, `.cer`, `.csr`, `.key`) are highlighted.

@@ -64,7 +64,8 @@ class PluginsTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def plugins(self, *names, settings=None, timeout=5):
-        return Plugins(names, settings or {}, timeout, self.changes.append, folder=self.folder)
+        # user_folder points into the tmp dir (empty unless the test fills it), so the real plugins_user/ never leaks in
+        return Plugins(names, settings or {}, timeout, self.changes.append, folder=self.folder, user_folder=self.folder / 'plugins_user')
 
     def test_a_hook_refuses_only_its_languages(self):
         plugins = self.plugins('refuse_todo')
@@ -87,11 +88,12 @@ class PluginsTest(unittest.TestCase):
         self.assertEqual(statuses['broken'][0], 'failing')
         self.assertIn('RuntimeError', statuses['broken'][1])
         self.assertEqual(statuses['slow'], ('failing', 'before_save took over 0.2 s'))
-        self.assertEqual(statuses['nope'], ('unavailable', 'no plugin file plugins/nope.py'))
+        self.assertEqual(statuses['nope'][0], 'unavailable')
+        self.assertIn('nope.py', statuses['nope'][1])
         self.assertIn(None, self.changes)
         log = [(line['plugin'], line['message']) for line in plugins.log()]
         self.assertIn(('missing_tool', 'unavailable: tool not found at /nonexistent/tool'), log)
-        self.assertIn(('broken', 'loaded from plugins/broken.py'), log)
+        self.assertTrue(any(name == 'broken' and message.startswith('loaded from ') and message.endswith('broken.py') for name, message in log))
         self.assertTrue(any(name == 'slow' and message.startswith('failing') for name, message in log))
 
     def test_on_handled_follows_every_event_even_without_handlers(self):
@@ -233,7 +235,7 @@ class ToggleTest(unittest.TestCase):
             (folder / 'alpha.py').write_text('"""Alpha: the first.\n\nMore about it."""\nLOADED = True\n')
             (folder / 'beta.py').write_text('"""Beta."""\nraise RuntimeError("never imported while off")\n')
             changes = []
-            plugins = Plugins(['alpha'], {}, 5, changes.append, folder=folder)
+            plugins = Plugins(['alpha'], {}, 5, changes.append, folder=folder, user_folder=folder / 'plugins_user')
             listed = {entry['name']: entry for entry in plugins.catalogue()}
             self.assertEqual(listed['alpha']['enabled'], True)
             self.assertEqual(listed['alpha']['description'], 'Alpha: the first.\n\nMore about it.')
@@ -245,6 +247,58 @@ class ToggleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plugins.set_enabled('../etc', True)
             self.assertIn(None, changes)
+
+
+class UserPluginsTest(unittest.TestCase):
+    """plugins_user/ holds the user's own plugins: a name in `enabled` resolves there first (shadowing a shipped
+    plugin of the same name), and the Plugins page lists them marked user."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.folder = root / 'plugins'
+        self.user_folder = root / 'plugins_user'
+        self.folder.mkdir()
+        self.user_folder.mkdir()
+        (self.folder / 'alpha.py').write_text('"""Shipped alpha."""\nMARK = "shipped"\n')
+        (self.user_folder / 'alpha.py').write_text('"""User alpha."""\nMARK = "user"\n')
+        (self.folder / 'beta.py').write_text('"""Shipped beta."""\n')
+        (self.user_folder / 'mine.py').write_text('"""My own.\n\nMore."""\nfrom editor.plugin_api import Verdict\ndef before_save(file, text, api):\n    return Verdict(text=text + "# mine\\n")\n')
+        self.changes = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def plugins(self, *names):
+        return Plugins(list(names), {}, 5, self.changes.append, folder=self.folder, user_folder=self.user_folder)
+
+    def test_a_user_plugin_loads_and_shadows_a_shipped_one_of_the_same_name(self):
+        plugins = self.plugins('alpha', 'mine')
+        # alpha resolved to plugins_user/alpha.py: its docstring and module mark say so
+        self.assertEqual(plugins.catalogue()[0]['name'], 'alpha')
+        listed = {entry['name']: entry for entry in plugins.catalogue()}
+        self.assertEqual(listed['alpha']['description'], 'User alpha.')
+        self.assertTrue(listed['alpha']['user'])
+        self.assertEqual(listed['beta']['user'], False)
+        self.assertEqual((listed['mine']['enabled'], listed['mine']['user'], listed['mine']['description']), (True, True, 'My own.\n\nMore.'))
+        self.assertEqual(listed['beta']['enabled'], False)
+        log = [(line['plugin'], line['message']) for line in plugins.log()]
+        self.assertTrue(any(name == 'alpha' and message.endswith('plugins_user/alpha.py') for name, message in log))
+        # the user plugin's hook runs
+        self.assertEqual(plugins.before_save(info(), 'x = 1\n')[0], 'x = 1\n# mine\n')
+
+    def test_set_enabled_toggles_a_user_plugin_and_refuses_an_unknown_name(self):
+        plugins = self.plugins('mine')
+        self.assertEqual(plugins.enabled(), ['mine'])
+        plugins.set_enabled('mine', False)
+        self.assertEqual(plugins.enabled(), [])
+        self.assertEqual([e for e in plugins.catalogue() if e['name'] == 'mine'][0]['status'], 'off')
+        plugins.set_enabled('mine', True)
+        self.assertEqual(plugins.enabled(), ['mine'])
+        with self.assertRaises(ValueError):
+            plugins.set_enabled('ghost', True)
+        with self.assertRaises(ValueError):
+            plugins.set_enabled('../etc', True)
 
 
 class EnabledSettingTest(unittest.TestCase):

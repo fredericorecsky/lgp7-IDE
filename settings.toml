@@ -1,5 +1,5 @@
 # Editor settings: the defaults, in git. Local values go in settings.user.toml (git-ignored), which overrides this
-# file key by key; tables merge the same way. Read once at start: a change needs `make stop && make run`.
+# file key by key; tables merge the same way. Read once at start: a change needs `./lgp7 restart`.
 
 # Folder whose git checkouts become the worktrees. settings.user.toml usually sets `roots` instead, a list whose
 # first folder is used (more to come); the first run writes it from the folder chosen in the page.
@@ -14,10 +14,41 @@ directories = []
 port = 8765
 # Largest file opened as text, in bytes; larger files show a notice.
 max_text_bytes = 2_000_000
+# The worktree selected when the editor opens with nothing pinned in the browser: a worktree name as the picker
+# lists it, or an absolute path. "" (the default) keeps the old behavior. The default_worktree shortcut
+# (Ctrl+Shift+1) jumps to it.
+default_worktree = ""
+
+# Per-worktree settings, by the worktree's name as the picker lists it. `harness_cwd` is the folder the Agent CLI
+# starts in when you ask on this worktree (default: the worktree itself) — e.g. a parent directory holding several
+# checkouts, when the editor is started from such a folder.
+# [worktrees."git.frederico.me/editor"]
+# harness_cwd = "/path/to/a/parent/folder"
+
+# Worktree → Agent CLI asks the agent CLI headlessly (one `cli -p` run per question, the answer lands in the page).
+# agent_cli: the binary to run — "auto" picks the first of vibe, claude found on PATH; set a name or full path.
+# agent_enabled = false turns the /api/agent/* endpoints off. The caps below are passed to the CLI each run.
+# agent_cli = "auto"
+# The name the Agent CLI chat shows next to the agent's messages (read live; the MCP set_setting can change it).
+# agent_name = "agent"
+# agent_enabled = true
+# agent_timeout_sec = 900
+# agent_max_turns = 20
+# agent_max_price = 2.0
+# agent_permission: what a headless run may do without asking — "edits" (read-only tools plus the editor's MCP,
+# file edits auto-accepted; the default), "ask" (every other tool call shows a yes/no modal in the editor page —
+# claude only: a headless vibe run has no approval UI, so there "ask" denies), "all" (auto-approve everything, as
+# before).
+# agent_permission = "edits"
+# agent_model: the model the CLI runs; "" = the CLI's own default.
+# agent_model = ""
 
 [plugins]
-# Plugins to load, by module name in plugins/ (plugins/<name>.py), in this order; hooks run in this order too.
-# A plugin not listed is never imported. settings.user.toml's `enabled` replaces this whole list.
+# Plugins to load, by module name, in this order; hooks run in this order too. A plugin not listed is never
+# imported. settings.user.toml's `enabled` replaces this whole list.
+# A name resolves to plugins_user/<name>.py first (your own plugins, git-ignored like settings.user.toml — drop
+# the file there and list its name here in settings.user.toml, or just toggle it in the Plugins page), else
+# plugins/<name>.py (the shipped ones).
 # These need nothing installed, or say so in the Info view when their program (terraform, docker, openssl,
 # ssh-keygen, gpg, pdfinfo) is missing:
 enabled = [
@@ -27,7 +58,7 @@ enabled = [
     "golang", "c_cpp", "lua", "helm", "k8s_yaml", "kotlin", "android",
 ]
 # Shipped too, off until set up (add them to `enabled` in settings.user.toml):
-#   "ruff", "sql", "yaml_lint": need the plugins' venv (make plugins-venv) and their [plugins.<name>] path below;
+#   "ruff", "sql", "yaml_lint": need the plugins' environment (uv sync --project plugins, plugins/.venv);
 #   "dependencies": asks PyPI's public API about the packages of requirements files (network);
 #   "github": the pull request of a branch, through an installed and logged-in `gh` (network).
 # The syntax plugins above need their tool installed (gofmt, gcc/clang, luac, helm, kubectl, kotlinc); without it
@@ -36,35 +67,43 @@ enabled = [
 hook_timeout_sec = 10
 
 # Each plugin reads its own table, [plugins.<name>]; its keys are listed in docs/plugins.md and its docstring.
-# For the plugins' venv made by make plugins-venv (paths are relative to where the editor runs):
+# For the plugins' environment made by `uv sync --project plugins` (plugins/.venv; only for a custom Python):
 # [plugins.ruff]
-# binary = ".venv-plugins/bin/ruff"
+# binary = "plugins/.venv/bin/ruff"
 # [plugins.sql]
-# python = ".venv-plugins/bin/python"
+# python = "plugins/.venv/bin/python"
 # [plugins.yaml_lint]
-# python = ".venv-plugins/bin/python"
+# python = "plugins/.venv/bin/python"
 
 [appearance]
-# Set from Worktree → Appearance, which writes settings.user.toml; applies without a restart.
-# Skin of the page around the editor: "ludicrous" (Ludicrous Good Phone 7: big thin lowercase headings, plain-text
-# actions; black in the OS's dark mode, white in its light mode) or "none" (the plain page).
-skin = "ludicrous"
+# Set from Worktree → Settings → appearance, which writes settings.user.toml; applies without a restart.
+# The page's look is the LGP7 design (vendored static/vendor/lgp7), always on.
 # Light or dark: "auto" follows the OS, "light" or "dark" overrides it.
 mode = "auto"
+# The accent colour, one of the Windows Phone 7 accents: blue, brown, green, lime, magenta, orange, pink,
+# purple, red, teal.
+accent = "blue"
 # The notification bar across the top (what a shortcut did, what a plugin says): "on" or "off".
 notifications = "on"
 # Among them, the one saying the files view switched (all files, changed only): "on" or "off".
 files_notice = "on"
-# Whether a changed file's tab also cycles to the file's info view (with its notes), past the blame: "off" (the
-# default) keeps the cycle on the diff, the editor, and the blame. Set from Worktree → Behaviours.
-diff_info = "off"
+# Whether a changed file's tab also cycles to the file's info view (with its notes), past the blame: "on" (the
+# default). Set from Worktree → Settings → behaviours.
+diff_info = "on"
+# Whether headless agent CLI runs get the editor's MCP server (lgp7-ide) at all: "on" (the default) or "off".
+# Set from Worktree → Settings → behaviours.
+agent_mcp = "on"
 # Which side of the editor a preview (Markdown) shows on in the split view: "right" (the default) or "left".
 preview_side = "right"
-# CodeMirror colour theme while the OS is in light mode, and in dark mode (the ludicrous ones match the skin).
+# The app window's device scale factor on Linux, where X11 without fractional scaling renders the UI small:
+# 1 is native, 1.25/1.5/… scale the window up (passed as --force-device-scale-factor). macOS scales natively, so
+# the flag is Linux-only. Set from Worktree → Settings → appearance.
+window_scale = 1
+# CodeMirror colour theme while the OS is in light mode, and in dark mode (the ludicrous ones match the page).
 theme_light = "ludicrous-light"
 theme_dark = "ludicrous"
-# Font of code (editor, diffs), one installed on this machine, and its size in pixels.
-code_font = "SF Mono"
+# Font of code (editor, diffs), one of the vendored ones (static/vendor/fonts), and its size in pixels.
+code_font = "JetBrains Mono"
 code_font_size = 13
 # Font of the left panel (worktree picker, file tree), "System UI" for the interface's own, and its size in pixels.
 panel_font = "Selawik"
@@ -72,30 +111,47 @@ panel_font_size = 13
 
 [shortcuts]
 # Keyboard shortcuts: modifiers (Ctrl, Alt, Shift, Meta) and one key, joined by '+'; "" leaves an action without
-# one. Letters and digits match the physical key (Alt+M works on a Mac). Set from Worktree → Shortcuts, which writes
-# settings.user.toml; the keys follow at once.
-# Switch between regular mode (All files) and change mode (Changed only).
-mode = "Alt+M"
-# Close the active tab, as its × does.
-close_tab = "Alt+W"
-# Cycle the active tab's views, as a click on it does.
-cycle_tab = "Alt+T"
-# Leave an LLM note on the selection, the file, or (no tab open) the worktree.
-llm_note = "Alt+N"
+# one. Letters and digits match the physical key, so Caps Lock is irrelevant (Shift is a modifier though:
+# Ctrl+Shift+I is not Ctrl+Shift+i). Set from Worktree → Settings → shortcuts, which writes settings.user.toml; the keys follow
+# at once, no restart. The defaults use Ctrl+Shift+letter: Alt+letter is grabbed by window managers and AltGr
+# types accents on X11, Ctrl+Alt switches virtual terminals on F-keys, Meta is the WM's Super. Choosing a
+# combination Chrome keeps for itself (Ctrl+T, Ctrl+Shift+I, …) shows a warning on the Shortcuts page — the page
+# may never see such a key.
+# Switch between regular mode (All files) and change mode (Changed only). M for mode.
+mode = "Ctrl+Shift+M"
+# Close the active tab, as its × does. X for close.
+close_tab = "Ctrl+Shift+X"
+# Cycle the active tab's views, as a click on it does. Y for cycle.
+cycle_tab = "Ctrl+Shift+Y"
+# Leave an LLM note on the selection, the file, or (no tab open) the worktree. Unbound by default (the selection
+# menu and the information panel's Add a note leave one too); bind it here if you want a key.
+llm_note = ""
+# Show the Notes page (Worktree → Notes): every LLM note on the worktree. H for help-notes.
+notes = "Ctrl+Shift+H"
+# Show the Agent CLI page (Worktree → Agent CLI): a client for the agent CLI on the system, one headless run per question.
+ai = "Ctrl+Shift+K"
 # Change mode: stage the active tab's file (git add; unsaved edits saved first), close it, and open the next file
 # with unstaged changes, to review them one by one. A for accept.
-stage_close = "Alt+A"
-# Toggle word wrap in the active terminal tab. R for wrap.
-term_wrap = "Alt+R"
+stage_close = "Ctrl+Shift+A"
+# Toggle word wrap in the active terminal tab. U for wrap.
+term_wrap = "Ctrl+Shift+U"
 # Toggle word wrap (CodeMirror's lineWrapping) in the text editors; kept in the browser. L for lines.
-editor_wrap = "Alt+L"
+editor_wrap = "Ctrl+Shift+L"
 # Attach the worktree's terminal tab: the one already running there (closing a tab only detaches), else a new
 # shell in the worktree. One terminal per worktree; run tmux inside it for more.
 term_show = "Ctrl+`"
+# Open the default worktree: the default_worktree setting (a worktree name or an absolute path), selected when the
+# editor opens with nothing pinned. 1 for the principal checkout. Actions win over [worktree_shortcuts] on the same
+# combination.
+default_worktree = "Ctrl+Shift+1"
+# Show the action screen for the current worktree: close its tabs (a dirty one asks; pinned tabs stay pinned only
+# across worktree switches, this closes them too) so the empty side with the actions and the commit box shows.
+# Combine with a [worktree_shortcuts] binding to reach a given worktree's action screen. E for empty side.
+actions = "Ctrl+Shift+E"
 
 [worktree_shortcuts]
 # A key combination switches the picker straight to the worktree named as the picker lists it. The key is spelled as
-# in [shortcuts] above (modifiers + one key). Edited on the same page (Worktree → Shortcuts), which writes
+# in [shortcuts] above (modifiers + one key). Edited on the same page (Worktree → Settings → shortcuts), which writes
 # settings.user.toml. Examples — set yours in settings.user.toml:
 # "Alt+1" = "git.frederico.me/editor"    # Alt+1 opens the principal checkout
 # "Alt+P" = "git.frederico.me/editor"    # P for principal

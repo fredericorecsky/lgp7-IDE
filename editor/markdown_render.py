@@ -7,7 +7,9 @@ only when the file has a ```mermaid block. Links to files in the worktree carry 
 links that leave the worktree (web links, paths above it) lose their href. Images inside the worktree point at
 their `/raw` URL (the frame's CSP allows `img-src` from this origin and data:), so opening one in a new tab shows
 the image, not a base64 blob; images outside the worktree and non-images lose their src, kept as the hover title.
-Headings get ids, so #anchors work.
+Headings get ids, so #anchors work. Every code block gets a copy button (div.codeblock > button.copy), wired by
+the page's copy script; a text selection gets a small "note" button, wired by the page's note script, which asks
+the editor (over postMessage) to leave an LLM note with the selection as its quote.
 Front matter (a leading block between `---` lines) is shown as a key/value table above the text, read line by line,
 not as YAML: an indented or list line belongs to the key above it and is shown as written.
 """
@@ -34,8 +36,8 @@ FRONT_MATTER = re.compile(r'\A---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|\Z)', re.DOT
 PAGE = """<!doctype html>
 <html><head><meta charset="utf-8"><title>{title}</title>
 <style>{css}</style></head>
-<body><main>{body}</main>
-<script nonce="{nonce}">{links_js}</script>{mermaid}</body></html>"""
+<body{class_attr}><main>{body}</main>
+<script nonce="{nonce}">{links_js}</script><script nonce="{nonce}">{copy_js}</script><script nonce="{nonce}">{note_js}</script>{mermaid}</body></html>"""
 MERMAID = '<script nonce="{nonce}">{mermaid_js}</script><script nonce="{nonce}">{start_js}</script>'
 
 
@@ -124,6 +126,22 @@ class _WorktreeImages(Treeprocessor):
             img.set('src', f'/raw?w={quote(self.worktree)}&path={quote(target)}')
 
 
+PRE_BLOCK = re.compile(r'<pre\b[^>]*>.*?</pre>', re.DOTALL)
+
+
+def _wrap_code_blocks(body: str) -> str:
+    """Every block of code (a <pre>, fenced or indented — fenced ones only appear in the final HTML, stashed by the
+    fenced_code extension, so this runs on the HTML, not the tree) gets a copy button: a div.codeblock around it
+    with a button.copy in front, for the page's own copy script (the preview frame's, or the editor's doc pages).
+    Mermaid blocks are left alone: they render as diagrams, their source is gone by then."""
+    def wrap(match: re.Match) -> str:
+        block = match.group(0)
+        if MERMAID_MARK in block:
+            return block
+        return f'<div class="codeblock"><button type="button" class="copy" title="Copy the code">copy</button>{block}</div>'
+    return PRE_BLOCK.sub(wrap, body)
+
+
 class _WorktreeLinksExtension(Extension):
     def __init__(self, folder: str, root: Path | None = None, worktree: str | None = None):
         super().__init__()
@@ -159,21 +177,22 @@ def render_doc(text: str, relative: str) -> str:
     """One of the editor's own documents as an HTML fragment for the page itself (not a sandboxed frame): raw HTML in
     the Markdown is not passed through, so the fragment holds only what Markdown makes. Links to other files carry
     data-path (from the project's root); links outside it are plain text."""
-    md = markdown.Markdown(extensions=['fenced_code', 'tables', 'sane_lists', 'toc', _WorktreeLinksExtension(posixpath.dirname(relative))])
+    md = markdown.Markdown(extensions=['fenced_code', 'tables', 'sane_lists', 'toc', 'attr_list', _WorktreeLinksExtension(posixpath.dirname(relative))])
     md.preprocessors.deregister('html_block')
     md.inlinePatterns.deregister('html')
-    return md.convert(text)
+    return _wrap_code_blocks(md.convert(text))
 
 
-def render_page(text: str, relative: str, root: Path | None = None, worktree: str | None = None) -> Page:
+def render_page(text: str, relative: str, root: Path | None = None, worktree: str | None = None, full: bool = False) -> Page:
     """The whole preview page for the file at `relative` (inside its worktree). `root` is the worktree's folder on
     disk and `worktree` its name, used to point local images at their /raw URL; without them, image srcs are left
-    as written."""
+    as written. full: the preview fills its whole tab (not split with the editor) — body gets class "full" and the
+    content uses all the width (no 46rem cap)."""
     folder = posixpath.dirname(relative)
     front_matter, text = _front_matter(text)
-    body = front_matter + markdown.markdown(
-        text, extensions=['fenced_code', 'tables', 'sane_lists', 'toc', _WorktreeLinksExtension(folder, root, worktree)]
-    )
+    body = front_matter + _wrap_code_blocks(markdown.markdown(
+        text, extensions=['fenced_code', 'tables', 'sane_lists', 'toc', 'attr_list', _WorktreeLinksExtension(folder, root, worktree)]
+    ))
     nonce = secrets.token_urlsafe(16)
     mermaid = ''
     if MERMAID_MARK in body:
@@ -181,9 +200,12 @@ def render_page(text: str, relative: str, root: Path | None = None, worktree: st
     page = PAGE.format(
         title=html.escape(posixpath.basename(relative)),
         css=_static('preview/preview.css'),
+        class_attr=' class="full"' if full else '',
         body=body,
         nonce=nonce,
         links_js=_static('preview/links.js'),
+        copy_js=_static('preview/copy.js'),
+        note_js=_static('preview/note.js'),
         mermaid=mermaid,
     )
     return Page(html=page, nonce=nonce)

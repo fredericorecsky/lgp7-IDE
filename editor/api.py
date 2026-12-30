@@ -4,7 +4,8 @@ This is the contract every client builds on (the browser UI today, any other cli
 out, nothing about how it is shown. Every function takes the context and the query parameters (and a body for
 writes) and returns what to send:
 
-    GET  /api/worktrees?refresh=1       -> {worktrees: [name]}                    (refresh=1 searches the root again)
+    GET  /api/worktrees?refresh=1       -> {worktrees: [name], default, version}     (refresh=1 searches the root again;
+                                            default: the default_worktree setting as a picker name; version: __version__)
     GET  /api/tree?w=&path=              -> {entries: [{name, path, dir, ignored}]} (path '' is the top; ignored:
                                             git ignores it)
     GET  /api/status?w=                  -> {branch, changes: [{code, path}]}          (a plain folder: null, [])
@@ -23,6 +24,9 @@ writes) and returns what to send:
     PUT  /api/stage-all?w=               -> {}                                      (git add --all: new files too)
     PUT  /api/revert?w=&path=            -> {reverted: path}                        (the file back to HEAD; changes lost)
     PUT  /api/stash?w=&path=             -> {stashed: path, message}                (git stash push of that one file)
+    PUT  /api/git-rm?w=&path=            -> {removed: path}                         (git rm; untracked files are unlinked)
+    PUT  /api/git-ignore?w=&path=        -> {ignored: path, added}                 (append /path to the worktree's .gitignore)
+    PUT  /api/git-mv?w=&path=&to=        -> {moved: path, to}                       (git mv to `to`, inside the worktree)
     GET  /api/worktree?w=                -> {worktree, kind: 'main' | 'linked' | 'folder',
                                             main_worktree: the main worktree's name (or path when outside the
                                             root) | null (linked worktrees only),
@@ -33,27 +37,53 @@ writes) and returns what to send:
     PUT  /api/commit?w=  {message, only} -> {commit: short hash}                    (what is staged, hooks run; only:
                                             [paths] commits just those, leaving the rest staged)
     PUT  /api/view  {worktree, tabs, active, selection, unsaved} -> {}            (the UI publishes what it shows)
-    PUT  /api/notes  {worktree, path, on, from_line, to_line, quote, text} -> {id}   (a note for another client;
-                                            on: 'file', 'diff' or 'info' (the file's Info view); path '': on
-                                            the worktree)
-    GET  /api/notes?w=                   -> {notes: [...]}                          (the worktree's notes, oldest first)
-    PUT  /api/note?id=  {text}           -> {}                                      (a note's new text)
-    PUT  /api/note-delete?id=            -> {}
+    PUT  /api/notes  {worktree, path, on, from_line, to_line, quote, text, title?, steps?, markdown?, type?, state?,
+                      replace?} -> {id}                                                 (a note for another client; on: 'file',
+                                            'diff' or 'info' (the file's Info view); path '': on the worktree; type:
+                                            'note' (the queue, the default), 'runbook' (steps under title or
+                                            markdown — a Markdown entity, frontmatter type: ops.runbook), or
+                                            'context' (plain text, the worktree's state, with state open/done);
+                                            replace: a note id to replace in the same call; a plain note with
+                                            quote but no from_line (a preview's selection) is anchored to the
+                                            file's lines by finding the quote in the text)
+    GET  /api/notes?w=&ids=&types=       -> {notes: [...]}                          (the worktree's notes as summaries,
+                                            oldest first: id, type, placement, title/preview, state, updated, and a
+                                            runbook's steps as [{n, done}] — no full text, no step results;
+                                            ids: only these ids; types: only these types)
+    GET  /api/note?id=                   -> the note in full                          (its text, and a runbook's steps
+                                            [{n, text, command, done, result}] parsed from the Markdown)
+    PUT  /api/note?id=  {text, title?, steps?, state?} -> {}                        (a note's new text / runbook Markdown;
+                                            state: a context's open/done; the old state is kept in note_versions)
+    PUT  /api/note-state?id=  {state}    -> {id, state, updated}                     (a context note's state — closing it
+                                            without deleting it)
+    PUT  /api/note-step?id=  {step, done?, result?} -> {step}                       (one runbook step: tick it and/or
+                                            paste its output; step is 1-based among the Markdown's code blocks)
+    PUT  /api/note-delete?id=            -> {}                                    (the UI's delete of one note, any type)
     PUT  /api/delete?w=&path=&recursive= -> {deleted: path}                         (a file, a link, or with
                                             recursive=1 a folder and everything in it; never the worktree)
     GET  /api/commands?after=            -> {commands: [{seq, action, ...}], last}  (waits up to 25 s; notify: a plugin's
                                             notification {title, text}; action
                                             open/close a tab, problems of a file, a file's unsaved text checked,
                                             plugins' status changed)
+    GET  /api/stream                  -> an SSE stream (text/event-stream), one per page, held open: every event pushed
+                                            as `data: {json}` — kind 'term' {id, chunk (base64), at, alive} is
+                                            terminal output/death, kind 'command' is a /api/commands entry; `: ping`
+                                            comments keep it alive. The bus (editor/bus.py) fans events out to all
+                                            open streams
     GET  /api/problems?w=&path=          -> {problems: [{plugin, line, column, end_line, end_column, message,
                                             severity}]}
-    GET  /api/plugins                    -> {plugins: [{name, enabled, status, message, description}],
-                                            log: [{at, plugin, message}]}  (every shipped plugin; status off when
-                                            not enabled; description: its docstring)
+    GET  /api/plugins                    -> {plugins: [{name, enabled, status, message, description, user}],
+                                            log: [{at, plugin, message}]}  (every plugin in plugins_user/ and
+                                            plugins/; status off when not enabled; user: from plugins_user/)
     PUT  /api/plugins  {name, enabled}   -> the same                                (loads or drops it now and stores
                                             [plugins] enabled in settings.user.toml)
     GET  /api/appearance                 -> {values: {key: value}, choices: {key: [value]}, labels: {value: label}}
     PUT  /api/appearance  {key: value}   -> {values}                              (written to settings.user.toml)
+    GET  /api/agent-settings             -> {agent_cli, choices, agent_name}         (the harness binary in effect, the
+                                            dropdown's choices: auto, known CLIs on PATH, agent_cli_paths; and the
+                                            agent's chat nickname)
+    PUT  /api/agent-settings  {agent_cli?, agent_name?} -> the same              (agent_cli also in memory, no restart,
+                                            both as top-level keys of settings.user.toml; "auto" = first of vibe/claude)
     GET  /api/setup                      -> {configured, home, root}                 (configured: settings.user.toml
                                             exists; root: the worktrees' root, null before the first run's choice)
     GET  /api/setup/folders?path=        -> {path, parent, folders: [{name, path}]} (the folders of an absolute
@@ -67,14 +97,21 @@ writes) and returns what to send:
     PUT  /api/shortcut  {action, shortcut} -> {shortcuts}   (one [shortcuts] key of settings.user.toml; "" removes)
     PUT  /api/worktree-shortcut  {combination, name, old?} -> {worktree_shortcuts}  (one [worktree_shortcuts] key;
                                             empty name removes; old: the combination before an edit)
-    PUT  /api/term  {worktree}     -> {id}                                        (the worktree's terminal: the one running
-                                            there, else a new shell in a PTY, cwd = the worktree)
+    PUT  /api/term  {worktree, fresh?} -> {id}                                   (the worktree's terminal: the one running
+                                            there, else a new shell in a PTY, cwd = the worktree; fresh: 1 for a
+                                            terminal of its own, never shared)
     GET  /api/terms               -> {terms: [{id, pid, cwd, alive, cols, rows}]}  (every terminal, oldest first)
     GET  /api/term/info?id=       -> {id, pid, cwd, alive, cols, rows, env, os}   (one terminal's connection facts)
     PUT  /api/term/input  {id, data} (data: base64 keystrokes) -> {}
-    GET  /api/term/output?id=&after= -> {chunk: base64, at, alive}              (long poll on the PTY's output)
+    GET  /api/term/output?id=&after=&wait= -> {chunk: base64, at, alive}     (long poll on the PTY's output;
+                                            wait: seconds to wait for output, default 25; after beyond the end
+                                            answers at once with an empty chunk and the current `at` — the probe)
     PUT  /api/term/resize  {id, cols, rows} -> {}                                (TIOCSWINSZ on the PTY)
     PUT  /api/term/kill  {id} -> {}                                              (end the shell; closing a tab only detaches)
+    PUT  /api/note-term  {worktree, note_id} -> {id, fresh}                        (a runbook note's terminal: the mapped live
+                                            one, else a fresh PTY mapped to the note; killed when the note is cleared)
+    PUT  /api/file-term  {worktree, path} -> {id}                                 (a runbook file tab's terminal: one per
+                                            worktree+path while the server runs, re-attached on reopen)
     GET  /api/actions?w=&path=           -> {actions: [{plugin, name, label}]}     (the selection menu's plugin actions)
     PUT  /api/action?w=&path=  {plugin, name, text, from_line, to_line} -> {text}  (the action on the unsaved text:
                                             the new text, null when nothing changes; nothing is written)
@@ -86,7 +123,8 @@ writes) and returns what to send:
     GET  /api/blame?w=&path=             -> {lines: [{line, text, hash, date, summary}]}  (the working copy; hash
                                             None for lines not committed yet)
     GET  /raw?w=&path=                   -> the file's bytes, for the types files.RENDERABLE lists
-    GET  /preview/markdown?w=&path=      -> an HTML page; a click on a worktree link posts {type: 'open', path}
+    GET  /preview/markdown?w=&path=&full=1 -> an HTML page (full=1: the whole tab, content uses all the width);
+                                            a click on a worktree link posts {type: 'open', path}
                                             to the parent window
     GET  /api/doc?name=                  -> {name, title, path, html, docs: [{name, title, path}]}  (one of DOCS,
                                             the editor's own documents, as HTML for the page; raw HTML left out)
@@ -94,15 +132,17 @@ writes) and returns what to send:
 
 import base64
 import json
+import re
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from editor import appearance, diff, fileinfo, files, git, markdown_render, shortcuts, tree
+from editor import __version__, agent, appearance, diff, fileinfo, files, git, markdown_render, shortcuts, tree
 from editor.languages import language_of
-from editor.paths import resolve_in, worktree_dir
+from editor.paths import PathRefused, resolve_in, worktree_dir, worktree_name_of
 from editor.plugin_api import FileInfo
 from editor.plugins import Plugins
-from editor.session import Session
+from editor.session import MAX_STEP_RESULT, Session
 from editor.term import Terminals
 from editor import settings as settings_module
 from editor.settings import Settings
@@ -117,6 +157,7 @@ DOCS = {
     'mcp': ('docs/mcp.md', 'MCP'),
     'design': ('DESIGN.md', 'Design'),
     'guidelines': ('GUIDELINES.md', 'Guidelines'),
+    'opensource': ('docs/opensource.md', 'Open source'),
 }
 
 
@@ -128,6 +169,7 @@ class Context:
     mcp_token: str = ''  # what an MCP client must send as its bearer token
     plugins: Plugins | None = None
     terms: 'Terminals | None' = None  # the PTYs behind terminal tabs
+    bus: 'Bus | None' = None  # the pub/sub behind GET /api/stream (the page's one SSE stream)
 
 
 class SaveRefused(Exception):
@@ -159,7 +201,11 @@ def _emit(ctx: Context, name: str, file: FileInfo | None = None, **data) -> None
 
 def get_worktrees(ctx: Context, params: dict) -> dict:
     names = ctx.worktrees.refresh() if params.get('refresh') == '1' else ctx.worktrees.names
-    return {'worktrees': names}
+    # The default_worktree setting (a name or an absolute path), resolved to a picker name for the page to select
+    # when the browser has no worktree pinned; "" when unset or unknown. Read live from the settings files, so
+    # an MCP set_setting applies without a restart.
+    default = worktree_name_of(ctx.worktrees, settings_module.read_scalar('default_worktree', '') or '') or ''
+    return {'worktrees': names, 'default': default, 'version': __version__}
 
 
 def get_tree(ctx: Context, params: dict) -> dict:
@@ -265,9 +311,15 @@ def put_new_folder(ctx: Context, params: dict) -> dict:
 def get_diff(ctx: Context, params: dict) -> dict:
     base, path = _target(ctx, params)
     relative = path.relative_to(base).as_posix()
-    old = git.head_version(base, relative) or b''
-    new = path.read_bytes() if path.is_file() else b''
-    return {'rows': diff.side_by_side(old.decode('utf-8', errors='replace'), new.decode('utf-8', errors='replace'))}
+    old = (git.head_version(base, relative) or b'').decode('utf-8', errors='replace')
+    new = path.read_bytes().decode('utf-8', errors='replace') if path.is_file() else ''
+    answer = {'rows': diff.side_by_side(old, new), 'language': language_of(relative, new)}
+    # Both sides' full text, for syntax highlighting in the page — omitted when over the text size cap, the page
+    # then renders the plain table.
+    if len(old) <= ctx.settings.max_text_bytes and len(new) <= ctx.settings.max_text_bytes:
+        answer['old'] = old
+        answer['new'] = new
+    return answer
 
 
 def put_stage(ctx: Context, params: dict) -> dict:
@@ -292,6 +344,35 @@ def put_stash(ctx: Context, params: dict) -> dict:
     message = git.stash(base, relative)
     _emit(ctx, 'git.stashed', _file_info(ctx, params['w'], base, path))
     return {'stashed': relative, 'message': message}
+
+
+def put_git_rm(ctx: Context, params: dict) -> dict:
+    """git rm: the file out of the index and off disk (an untracked file is just unlinked)."""
+    base, path = _target(ctx, params)
+    relative = path.relative_to(base).as_posix()
+    git.rm(base, relative)
+    _emit(ctx, 'git.removed', _file_info(ctx, params['w'], base, path))
+    return {'removed': relative}
+
+
+def put_git_ignore(ctx: Context, params: dict) -> dict:
+    """Append /<path> to the worktree's .gitignore unless already there."""
+    base, path = _target(ctx, params)
+    relative = path.relative_to(base).as_posix()
+    added = git.ignore(base, relative)
+    _emit(ctx, 'git.ignored', _file_info(ctx, params['w'], base, path))
+    return {'ignored': relative, 'added': added}
+
+
+def put_git_mv(ctx: Context, params: dict) -> dict:
+    """git mv the file to params['to'] (resolved inside the worktree); a plain move when untracked."""
+    base, path = _target(ctx, params)
+    relative = path.relative_to(base).as_posix()
+    new_path = resolve_in(base, params['to'])
+    new_relative = new_path.relative_to(base).as_posix()
+    git.mv(base, relative, new_relative)
+    _emit(ctx, 'git.moved', _file_info(ctx, params['w'], base, new_path))
+    return {'moved': relative, 'to': new_relative}
 
 
 def put_stage_tracked(ctx: Context, params: dict) -> dict:
@@ -329,29 +410,109 @@ def put_view(ctx: Context, params: dict, body: dict) -> dict:
     return {}
 
 
+def _words(line: str) -> list[str]:
+    return re.findall(r'\w+', line.lower())
+
+
+def _subsequence(needle: list[str], hay: list[str]) -> bool:
+    it = iter(hay)
+    return all(word in it for word in needle)
+
+
+def _quote_span(base: Path, relative: str, quote: str, max_bytes: int) -> tuple[int, int] | None:
+    """The quote's span as the file's 1-based lines: the first source line holding the quote's first line and the
+    last holding its last, compared word by word — rendered Markdown loses its syntax characters (`**bold**` reads
+    "bold"), so a plain substring search would miss. None when the file is not readable text or nothing matches;
+    a selection spanning blocks still anchors, through its first and last line."""
+    try:
+        text = files.read_text(resolve_in(base, relative), max_bytes)['text']
+    except (OSError, PathRefused, files.NotText):
+        return None
+    wanted = [line for line in quote.splitlines() if line.strip()]
+    first, last = _words(wanted[0]) if wanted else [], _words(wanted[-1]) if wanted else []
+    if not first or not last:
+        return None
+    source = text.splitlines()
+    from_line = next((i + 1 for i, line in enumerate(source) if _subsequence(first, _words(line))), None)
+    to_line = next((i + 1 for i in range(len(source) - 1, -1, -1) if _subsequence(last, _words(source[i]))), None)
+    if from_line is None or to_line is None or to_line < from_line:
+        return None
+    return from_line, to_line
+
+
 def put_note(ctx: Context, params: dict, body: dict) -> dict:
     worktree_dir(ctx.worktrees, body['worktree'])
     note = {key: body[key] for key in ('worktree', 'path', 'from_line', 'to_line', 'quote', 'text')}
     on = body.get('on') if body.get('on') in ('diff', 'info') else 'file'
     note['on'] = 'worktree' if not note['path'] else on
-    return {'id': ctx.session.add_note(note)}
+    # A plain note with a quote but no lines (a Markdown preview's selection): anchor it to the file's lines.
+    if note['path'] and note['quote'] and not note['from_line'] \
+            and body.get('steps') is None and body.get('markdown') is None and body.get('type') != 'context':
+        span = _quote_span(worktree_dir(ctx.worktrees, note['worktree']), note['path'], str(note['quote']), ctx.settings.max_text_bytes)
+        if span:
+            note['from_line'], note['to_line'] = span
+    if body.get('steps') is not None:
+        note['steps'] = body['steps']
+        note['title'] = body.get('title') or ''
+    if body.get('markdown') is not None:  # a runbook as a Markdown entity (frontmatter type: ops.runbook)
+        note['markdown'] = body['markdown']
+    if body.get('type'):
+        note['type'] = body['type']
+    if body.get('state'):  # a context's state (open/done)
+        note['state'] = body['state']
+    return {'id': ctx.session.add_note(note, replace=body.get('replace'))}
 
 
 def get_notes(ctx: Context, params: dict) -> dict:
+    """The worktree's notes as summaries — the light list (no full text, no step results; a runbook's steps are
+    just n/done). ids: only these ids (comma-separated); types: only these note types. GET /api/note?id= for one in full."""
     worktree_dir(ctx.worktrees, params['w'])
-    return {'notes': [note for note in ctx.session.notes() if note['worktree'] == params['w']]}
+    types = tuple(t for t in params.get('types', '').split(',') if t) or None
+    summaries = [s for s in ctx.session.summaries(types) if s['worktree'] == params['w']]
+    if params.get('ids'):
+        wanted = {int(i) for i in params['ids'].split(',')}
+        summaries = [s for s in summaries if s['id'] in wanted]
+    return {'notes': summaries}
+
+
+def get_note(ctx: Context, params: dict) -> dict:
+    """One note in full: its text, and a runbook's steps merged with their state (numbered from 1)."""
+    note = ctx.session.full_note(int(params['id']))
+    if note.get('steps'):
+        note['steps'] = [{'n': index + 1, **step} for index, step in enumerate(note['steps'])]
+    return note
 
 
 def put_note_edit(ctx: Context, params: dict, body: dict) -> dict:
     text = body['text'].strip()
-    if not text:
+    if not text and body.get('steps') is None:
         raise ValueError('a note needs text')
-    ctx.session.edit_note(int(params['id']), text)
+    ctx.session.edit_note(int(params['id']), text, title=body.get('title'), steps=body.get('steps'), state=body.get('state'))
     return {}
 
 
+def put_note_state(ctx: Context, params: dict, body: dict) -> dict:
+    """A context note's state (open/done) — how a context is closed without deleting it."""
+    return ctx.session.set_note_state(int(params['id']), body['state'])
+
+
+def put_note_step(ctx: Context, params: dict, body: dict) -> dict:
+    """One step of a checklist note: {step (1-based), done?, result?} — the user pastes the output or ticks it."""
+    return {'step': ctx.session.set_step(int(params['id']), int(body['step']), done=body.get('done'), result=body.get('result'))}
+
+
+def put_note_vars(ctx: Context, params: dict, body: dict) -> dict:
+    """A runbook's variable values: {values: {name: value}, save?} — kept with the note's state; save: true also
+    rewrites the frontmatter's vars: block ("save as defaults"). Answers the note in full."""
+    values = body.get('values')
+    if not isinstance(values, dict):
+        raise ValueError('values is an object of variable names to values')
+    return ctx.session.set_note_vars(int(params['id']), values, save=bool(body.get('save')))
+
+
 def put_note_delete(ctx: Context, params: dict) -> dict:
-    ctx.session.clear_notes([int(params['id'])])
+    """The UI's Delete: one note by id, whatever its type (a queue sweep — clear_notes — refuses those)."""
+    ctx.session.delete_note(int(params['id']))
     return {}
 
 
@@ -382,7 +543,7 @@ def get_plugins(ctx: Context, params: dict) -> dict:
 
 
 def put_plugins(ctx: Context, params: dict, body: dict) -> dict:
-    """Turn one shipped plugin on or off, now and in settings.user.toml."""
+    """Turn one plugin (shipped or the user's own in plugins_user/) on or off, now and in settings.user.toml."""
     if not ctx.plugins:
         raise ValueError('plugins are not running')
     ctx.plugins.set_enabled(str(body['name']), bool(body['enabled']))
@@ -396,6 +557,47 @@ def get_appearance(ctx: Context, params: dict) -> dict:
 
 def put_appearance(ctx: Context, params: dict, body: dict) -> dict:
     return {'values': appearance.write(body)}
+
+
+def get_agent_settings(ctx: Context, params: dict) -> dict:
+    """The Agent CLI page's settings: the harness binary in effect (`agent_cli`) with the dropdown's `choices`, and
+    the agent's nickname (`agent_name`, read live from the settings files)."""
+    return {'agent_cli': agent.agent_cli_value(ctx.settings),
+            'choices': agent.cli_choices(ctx.settings),
+            'agent_name': settings_module.read_scalar('agent_name', 'agent') or 'agent',
+            'agent_permission': agent.agent_permission_value(ctx.settings),
+            'permissions': list(agent.PERMISSIONS),
+            'agent_model': ctx.settings.agent_model,
+            'agent_mcp': appearance.read().get('agent_mcp', 'on')}
+
+
+def put_agent_settings(ctx: Context, params: dict, body: dict) -> dict:
+    """Set agent_cli, agent_name and/or agent_permission. agent_cli and agent_permission also apply in memory, so
+    the next run uses them without a restart; all are written to settings.user.toml. 'auto' picks the first of
+    vibe/claude on PATH."""
+    answer = get_agent_settings(ctx, params)
+    if 'agent_permission' in body:
+        value = str(body['agent_permission'] or '').strip()
+        if value not in agent.PERMISSIONS:
+            raise ValueError(f'agent_permission is one of: {", ".join(agent.PERMISSIONS)}')
+        settings_module.write_scalar('agent_permission', value)
+        agent.set_agent_permission(value)
+        answer['agent_permission'] = value
+    if 'agent_cli' in body:
+        value = str(body['agent_cli'] or '').strip()
+        if not value or len(value) > 200 or any(char in value for char in '\x00\n\r'):
+            raise ValueError('agent_cli is a binary name or a path (auto, vibe, claude, /usr/bin/…), up to 200 characters')
+        settings_module.write_agent_cli(value)
+        agent.set_agent_cli(value)
+        answer['agent_cli'] = value
+        answer['choices'] = agent.cli_choices(ctx.settings)
+    if 'agent_name' in body:
+        value = str(body['agent_name'] or '').strip()
+        if not value or len(value) > 50 or any(char in value for char in '\x00\n\r'):
+            raise ValueError('agent_name is a short label for the chat, up to 50 characters')
+        settings_module.write_scalar('agent_name', value)
+        answer['agent_name'] = value
+    return answer
 
 
 def get_setup(ctx: Context, params: dict) -> dict:
@@ -445,7 +647,8 @@ def put_root(ctx: Context, params: dict, body: dict) -> dict:
 
 def get_shortcuts(ctx: Context, params: dict) -> dict:
     return {'shortcuts': shortcuts.read(), 'actions': shortcuts.ACTIONS,
-            'worktree_shortcuts': shortcuts.read_worktree_shortcuts()}
+            'worktree_shortcuts': shortcuts.read_worktree_shortcuts(),
+            'chrome_reserved': shortcuts.CHROME_RESERVED}  # the Shortcuts page warns when one is chosen
 
 
 def put_shortcut(ctx: Context, params: dict, body: dict) -> dict:
@@ -465,9 +668,42 @@ def put_shortcut(ctx: Context, params: dict, body: dict) -> dict:
 # the running one, keystrokes in as base64, output out as a long poll, resize, kill.
 
 
+# Attach-or-spawn for a note's terminal is a check-and-set on the note_terms mapping: one lock, one process.
+_NOTE_TERM_LOCK = threading.Lock()
+
+
 def put_term(ctx: Context, params: dict, body: dict) -> dict:
     base = worktree_dir(ctx.worktrees, body['worktree'])
-    return {'id': ctx.terms.spawn(base)}
+    # fresh: a terminal of its own (a runbook's), not the worktree's shared one
+    return {'id': ctx.terms.spawn(base, fresh=bool(body.get('fresh')))}
+
+
+def put_note_term(ctx: Context, params: dict, body: dict) -> dict:
+    """A runbook note's terminal, which persists while the note exists: the live one mapped to the note (db
+    note_terms), else a fresh PTY mapped to it. After a server restart the mapping is stale and a fresh one is
+    spawned. Clearing the note kills the terminal (Session.on_notes_removed)."""
+    base = worktree_dir(ctx.worktrees, body['worktree'])
+    note_id = int(body['note_id'])
+    with _NOTE_TERM_LOCK:
+        note = next((n for n in ctx.session.summaries() if n['id'] == note_id), None)
+        if note is None or note['worktree'] != body['worktree']:
+            raise FileNotFoundError(f'no note {note_id} on {body["worktree"]}')
+        label = f'note {note_id}'
+        term_id = ctx.session.note_term(note_id)
+        if term_id is not None and ctx.terms.alive(term_id, label=label):  # a stale mapping must not alias another terminal
+            return {'id': term_id, 'fresh': False}
+        term_id = ctx.terms.spawn(base, fresh=True, label=label)
+        ctx.session.set_note_term(note_id, term_id)
+        return {'id': term_id, 'fresh': True}
+
+
+def put_file_term(ctx: Context, params: dict, body: dict) -> dict:
+    """A runbook file tab's terminal: one per (worktree, path) while the server runs — closing the tab or
+    switching worktrees does not end it; reopening attaches to the same shell."""
+    base = worktree_dir(ctx.worktrees, body['worktree'])
+    path = body['path']
+    _target(ctx, {'w': body['worktree'], 'path': path})  # the same path checks as reading the file
+    return {'id': ctx.terms.attach_file_term(base, path, label=f'{body["worktree"]}/{path}')}
 
 
 def put_term_input(ctx: Context, params: dict, body: dict) -> dict:
@@ -475,8 +711,59 @@ def put_term_input(ctx: Context, params: dict, body: dict) -> dict:
     return {}
 
 
+def put_term_paste(ctx: Context, params: dict, body: dict) -> dict:
+    """Bracketed-paste a runbook step's command into its terminal: one block — nothing runs until the user presses
+    Enter. With note+step (or worktree+path+step, for a runbook file) the next command that finishes in the
+    terminal is captured as that step's result (see term_command_done)."""
+    term_id = int(body['id'])
+    text = str(body.get('text') or '')
+    if not text or len(text) > 4096:
+        raise ValueError('text is 1..4096 characters')
+    values = body.get('values') if isinstance(body.get('values'), dict) else None
+    if body.get('note') and body.get('step'):
+        ctx.terms.link_step(term_id, text, note=int(body['note']), step=int(body['step']), values=values)
+    elif body.get('worktree') and body.get('path') and body.get('step'):
+        ctx.terms.link_step(term_id, text, worktree=str(body['worktree']), path=str(body['path']), step=int(body['step']), values=values)
+    ctx.terms.paste(term_id, text)
+    return {'ok': True}
+
+
+def term_command_done(ctx: Context, term_id: int, exit_code: int, text: str, command: str | None, seconds: float,
+                      pending: dict | None) -> None:
+    """A pasted runbook step's command finished in its terminal (its OSC 133 D mark): the output becomes the step's
+    result — done on exit 0, open otherwise — and the page gets a step_output command for the step's status line
+    (running → exit N · Xs). A different command line than the pasted one is recorded as "ran as"."""
+    if not pending:
+        return
+    result = text
+    if pending.get('values'):
+        used = ', '.join(f'{name}={value}' for name, value in pending['values'].items() if value)
+        if used:
+            result = f'vars: {used}\n{result}'  # which values the step ran with
+    if command and pending.get('command') and command != pending['command']:
+        result = f'ran as: {command}\n{result}'
+    result = result[:MAX_STEP_RESULT]
+    if pending.get('note') and ctx.session:
+        try:
+            ctx.session.set_step(int(pending['note']), int(pending['step']), done=exit_code == 0, result=result)
+        except (KeyError, ValueError):
+            pass  # the note went away mid-run: the page still gets the status line
+    if ctx.bus is not None:
+        event = {'kind': 'command', 'action': 'step_output', 'term': term_id, 'step': int(pending['step']),
+                 'exit': exit_code, 'seconds': round(seconds, 1), 'ran_as': command, 'output': result}
+        if pending.get('note'):
+            event['note'] = int(pending['note'])
+        else:
+            event['worktree'] = pending.get('worktree')
+            event['path'] = pending.get('path')
+        ctx.bus.post(event)
+
+
 def get_term_output(ctx: Context, params: dict) -> dict:
-    return ctx.terms.output_after(int(params['id']), int(params.get('after', 0)))
+    wait = float(params['wait']) if 'wait' in params else None
+    if wait is None:
+        return ctx.terms.output_after(int(params['id']), int(params.get('after', 0)))
+    return ctx.terms.output_after(int(params['id']), int(params.get('after', 0)), wait_sec=wait)
 
 
 def put_term_resize(ctx: Context, params: dict, body: dict) -> dict:
@@ -531,15 +818,18 @@ def get_file_info(ctx: Context, params: dict) -> dict:
         general.append(fileinfo.text_section(text, read['newline']))
     except files.NotText:
         general.append(fileinfo.binary_section(path))
+    tracked = False
     if params['w'] not in ctx.worktrees.directories:
-        found = fileinfo.git_section(base, relative)
+        facts = git.file_facts(base, relative)
+        tracked = bool(facts and facts['tracked'])
+        found = fileinfo.git_section(base, relative, facts)
         if found:
             general.append(found)
     info = _file_info(ctx, params['w'], base, path, text)
     general[0]['rows'].insert(1, ['Language', info.language or '—'])
     plugins = ctx.plugins.file_info(info) if ctx.plugins else []
     problems = ctx.plugins.problems(params['w'], relative) if ctx.plugins else []
-    return {'general': general, 'plugins': plugins, 'problems': problems}
+    return {'general': general, 'plugins': plugins, 'problems': problems, 'tracked': tracked}
 
 
 def get_table(ctx: Context, params: dict) -> dict:
@@ -569,7 +859,9 @@ def put_action(ctx: Context, params: dict, body: dict) -> dict:
 
 def get_blame(ctx: Context, params: dict) -> dict:
     base, path = _target(ctx, params)
-    return {'lines': git.blame(base, path.relative_to(base).as_posix())}
+    relative = path.relative_to(base).as_posix()
+    lines = git.blame(base, relative)
+    return {'lines': lines, 'language': language_of(relative, '\n'.join(entry['text'] for entry in lines))}
 
 
 def get_raw(ctx: Context, params: dict) -> tuple[bytes, str]:
@@ -590,7 +882,27 @@ def get_doc(ctx: Context, params: dict) -> dict:
             'docs': [{'name': key, 'title': value[1], 'path': value[0]} for key, value in DOCS.items()]}
 
 
+def post_agent_run(ctx: Context, params: dict, body: dict) -> dict:
+    """Worktree → Agent CLI: one headless run of the agent CLI (vibe/claude -p) in the worktree."""
+    return agent.run(ctx, body)
+
+
+def post_agent_reset(ctx: Context, params: dict, body: dict) -> dict:
+    """Forget the worktree's stored agent session: the next Agent CLI run starts a fresh one."""
+    return agent.reset(ctx, body)
+
+
+def put_agent_approve(ctx: Context, params: dict, body: dict) -> dict:
+    """The editor page's answer to one agent permission prompt (its yes/no modal): resolve the parked MCP approve
+    call. Refused when nothing is waiting (timed out or already answered)."""
+    if not agent.answer_approval(int(body['id']), bool(body.get('allow'))):
+        raise ValueError('no such pending approval (timed out or already answered)')
+    return {'ok': True}
+
+
 def get_markdown_preview(ctx: Context, params: dict) -> markdown_render.Page:
     base, path = _target(ctx, params)
     text = files.read_text(path, ctx.settings.max_text_bytes)['text']
-    return markdown_render.render_page(text, path.relative_to(base).as_posix(), root=base, worktree=params['w'])
+    # full=1: the preview is the whole tab (not split with the editor) — the page uses all the width.
+    return markdown_render.render_page(text, path.relative_to(base).as_posix(), root=base, worktree=params['w'],
+                                        full=params.get('full') == '1')

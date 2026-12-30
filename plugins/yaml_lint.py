@@ -1,11 +1,12 @@
 """YAML: yamllint while typing and when a file opens (syntax errors as errors, style as warnings; a save is never
 refused), and in the Info view the documents and their top-level keys.
 
-yamllint lives in the plugins' venv: each check runs helpers/yaml_check.py with that venv's Python, text on stdin,
-as a separate process. The repository's own .yamllint (or .yamllint.yaml/.yml) between the file and the worktree's
-top is used; without one, yamllint's "relaxed" preset. Loading is PyYAML's safe loader: no tag is run.
+yamllint lives in the plugins' environment (plugins/.venv, made by `uv sync --project plugins`): each check runs
+helpers/yaml_check.py with that environment's Python, text on stdin, as a separate process. The repository's own
+.yamllint (or .yamllint.yaml/.yml) between the file and the worktree's top is used; without one, yamllint's
+"relaxed" preset. Loading is PyYAML's safe loader: no tag is run.
 Templated YAML (Helm and the like: a line starting with `{{`) is not YAML until rendered: not checked, and says so.
-Settings: python (the plugins' venv Python).
+Settings: python (overrides the plugins' environment Python).
 """
 
 import json
@@ -21,12 +22,11 @@ TEMPLATE = re.compile(r'^\s*\{\{', re.MULTILINE)
 
 
 def _python(api):
-    configured = api.settings.get('python')
-    return api.which(str(Path(configured).expanduser())) if configured else None
+    return api.helper_python()
 
 
 def check(api):
-    return None if _python(api) else 'no plugins Python: run make plugins-venv, then set python in [plugins.yaml_lint]'
+    return None if api.ensure_helper_env() else 'no plugins Python yet: preparing plugins/.venv with uv sync (or set python in [plugins.yaml_lint])'
 
 
 def _config(file):

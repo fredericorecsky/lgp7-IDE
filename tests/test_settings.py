@@ -1,3 +1,4 @@
+import re
 import subprocess
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ class SettingsTest(unittest.TestCase):
     def test_the_defaults_load_alone(self):
         settings = load_settings(SETTINGS_FILE, Path('/nonexistent/settings.user.toml'))
         self.assertEqual(settings.port, 8765)
+        self.assertEqual(settings.agent_name, 'agent')
         shipped = {path.stem for path in (SETTINGS_FILE.parent / 'plugins').glob('*.py')}
         self.assertTrue(set(settings.plugins) <= shipped)
         listed = SETTINGS_FILE.read_text()
@@ -32,6 +34,32 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.plugin_settings, {'a': {'level': 2}})
         self.assertEqual(merge({'t': {'x': 1, 'y': 2}, 'k': 1}, {'t': {'y': 3}}), {'t': {'x': 1, 'y': 3}, 'k': 1})
 
+    def test_default_worktree_and_per_worktree_table_load(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text(f'root = "{folder}"\ndefault_worktree = "github.com/foo/bar"\n\n'
+                            '[worktrees."github.com/foo/bar"]\nharness_cwd = "/x/y"\n')
+            settings = load_settings(SETTINGS_FILE, user)
+            self.assertEqual(settings.default_worktree, 'github.com/foo/bar')
+            self.assertEqual(settings.worktree_settings, {'github.com/foo/bar': {'harness_cwd': '/x/y'}})
+            empty = load_settings(SETTINGS_FILE, Path(folder) / 'nope.toml')
+            self.assertEqual((empty.default_worktree, empty.worktree_settings), ('', {}))
+
+    def test_scalar_and_worktree_table_read_live_and_written_key_by_key(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text('# mine\nport = 1\n\n[plugins]\nenabled = []\n')
+            self.assertEqual(settings_module.read_scalar('nonexistent_key', 'x', user=user), 'x')  # unset anywhere: the default
+            self.assertEqual(settings_module.read_scalar('default_worktree', 'x', user=user), '')   # the shipped default ""
+            settings_module.write_scalar('default_worktree', 'a/b', user)
+            settings_module.write_worktree_key('a/b', 'harness_cwd', '/p/q', user)
+            settings_module.write_worktree_key('a/b', 'harness_cwd', '/p/q2', user)  # replaced, not duplicated
+            settings_module.write_scalar('default_worktree', 'a/b', user)               # replaced in place
+            self.assertEqual(user.read_text(), '# mine\nport = 1\n\ndefault_worktree = "a/b"\n\n[plugins]\nenabled = []\n\n[worktrees."a/b"]\nharness_cwd = "/p/q2"\n')
+            self.assertEqual(settings_module.read_scalar('default_worktree', '', user=user), 'a/b')
+            self.assertEqual(settings_module.read_worktree_table('a/b', user=user), {'harness_cwd': '/p/q2'})
+            self.assertEqual(settings_module.read_worktree_table('other', user=user), {})
+
 
 
 class ShortcutsTest(unittest.TestCase):
@@ -40,7 +68,18 @@ class ShortcutsTest(unittest.TestCase):
             user = Path(folder) / 'settings.user.toml'
             user.write_text('[shortcuts]\nmode = "Ctrl+Shift+K"\nclose_tab = "Alt+Wat"\nllm_note = ""\nnope = "F1"\n')
             found = shortcuts.read(SETTINGS_FILE, user)
-        self.assertEqual(found, {'mode': 'Ctrl+Shift+K', 'close_tab': '', 'cycle_tab': 'Alt+T', 'llm_note': '', 'stage_close': 'Alt+A', 'term_wrap': 'Alt+R', 'editor_wrap': 'Alt+L', 'term_show': 'Ctrl+`'})
+        self.assertEqual(found, {'mode': 'Ctrl+Shift+K', 'close_tab': '', 'cycle_tab': 'Ctrl+Shift+Y', 'llm_note': '', 'notes': 'Ctrl+Shift+H', 'ai': 'Ctrl+Shift+K', 'stage_close': 'Ctrl+Shift+A', 'term_wrap': 'Ctrl+Shift+U', 'editor_wrap': 'Ctrl+Shift+L', 'term_show': 'Ctrl+`', 'default_worktree': 'Ctrl+Shift+1', 'actions': 'Ctrl+Shift+E'})
+
+    def test_defaults_avoid_chrome_reserved_and_reserved_is_detected(self):
+        for action, combination in shortcuts.DEFAULTS.items():
+            if combination:
+                self.assertIsNone(shortcuts.chrome_reserved(combination), f'{action}: {combination}')
+        self.assertIn('devtools', shortcuts.chrome_reserved('Ctrl+Shift+I'))
+        self.assertIn('new tab', shortcuts.chrome_reserved('ctrl+t'))  # spelling does not matter
+        self.assertIn('AltGr', shortcuts.chrome_reserved('Ctrl+Alt+M'))
+        self.assertIn('window manager', shortcuts.chrome_reserved('Meta+M'))
+        self.assertIsNone(shortcuts.chrome_reserved('Ctrl+Shift+M'))
+        self.assertEqual(shortcuts.normalize('shift+ctrl+k'), 'Ctrl+Shift+K')
 
     def test_worktree_shortcuts_come_from_the_table_valid_ones_only(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -58,16 +97,31 @@ class ShortcutsTest(unittest.TestCase):
 
 
 
-class SkinTest(unittest.TestCase):
-    def test_ludicrous_is_the_default_and_a_skin_is_a_choice(self):
+class AppearanceChoicesTest(unittest.TestCase):
+    def test_font_choices_are_exactly_the_vendored_fonts(self):
+        css = (Path(__file__).resolve().parent.parent / 'static' / 'fonts.css').read_text(encoding='utf-8')
+        vendored = sorted(set(re.findall(r'font-family: "([^"]+)"', css)))
+        self.assertEqual(sorted(appearance.FONTS), vendored)  # no font offered that is not shipped
+
+    def test_ludicrous_themes_are_the_defaults_and_other_choices_are_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             user = Path(folder) / 'settings.user.toml'
             values = appearance.read(SETTINGS_FILE, user)
-            self.assertEqual((values['skin'], values['theme_light'], values['theme_dark'], values['panel_font']),
-                             ('ludicrous', 'ludicrous-light', 'ludicrous', 'Selawik'))
-            self.assertEqual(appearance.write({'skin': 'none'}, SETTINGS_FILE, user)['skin'], 'none')
+            self.assertEqual((values['theme_light'], values['theme_dark'], values['panel_font']),
+                             ('ludicrous-light', 'ludicrous', 'Selawik'))
             with self.assertRaises(ValueError):
-                appearance.write({'skin': 'x"] body { display: none'}, SETTINGS_FILE, user)
+                appearance.write({'skin': 'none'}, SETTINGS_FILE, user)
+            with self.assertRaises(ValueError):
+                appearance.write({'theme_dark': 'x"] body { display: none'}, SETTINGS_FILE, user)
+
+    def test_window_scale_is_a_choice_defaulting_to_native(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['window_scale'], 1)
+            self.assertEqual(appearance.write({'window_scale': 1.5}, SETTINGS_FILE, user)['window_scale'], 1.5)
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['window_scale'], 1.5)
+            with self.assertRaises(ValueError):
+                appearance.write({'window_scale': 1.3}, SETTINGS_FILE, user)  # not a choice
 
     def test_light_or_dark_follows_the_os_unless_set(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -79,29 +133,37 @@ class SkinTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 appearance.write({'mode': 'sepia'}, SETTINGS_FILE, user)
 
-    def test_file_info_on_changed_tabs_is_off_until_turned_on(self):
+    def test_the_accent_is_a_wp7_choice_and_every_choice_has_a_colour_in_the_page(self):
         with tempfile.TemporaryDirectory() as folder:
             user = Path(folder) / 'settings.user.toml'
-            self.assertEqual(appearance.read(SETTINGS_FILE, user)['diff_info'], 'off')
-            self.assertEqual(appearance.write({'diff_info': 'on'}, SETTINGS_FILE, user)['diff_info'], 'on')
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['accent'], 'blue')
+            self.assertEqual(appearance.write({'accent': 'magenta'}, SETTINGS_FILE, user)['accent'], 'magenta')
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['accent'], 'magenta')
+            with self.assertRaises(ValueError):
+                appearance.write({'accent': '#ff0000'}, SETTINGS_FILE, user)
+        js = (Path(SETTINGS_FILE).parent / 'static' / 'js' / 'appearance.js').read_text()
+        for name in appearance.CHOICES['accent']:
+            self.assertIn(f'{name}: [', js)
+
+    def test_file_info_on_changed_tabs_is_on_until_turned_off(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
             self.assertEqual(appearance.read(SETTINGS_FILE, user)['diff_info'], 'on')
+            self.assertEqual(appearance.write({'diff_info': 'off'}, SETTINGS_FILE, user)['diff_info'], 'off')
+            self.assertEqual(appearance.read(SETTINGS_FILE, user)['diff_info'], 'off')
             with self.assertRaises(ValueError):
                 appearance.write({'diff_info': 'yes'}, SETTINGS_FILE, user)
         static = Path(SETTINGS_FILE).parent / 'static'
-        for name in ('app.css', 'skins.css'):
-            css = (static / name).read_text()
-            self.assertNotIn('prefers-color-scheme', css, f'{name}: the mode comes from <html data-mode>, not the OS')
-            self.assertIn('[data-mode=', css)
+        css = (static / 'app.css').read_text()
+        self.assertNotIn('prefers-color-scheme', css, 'the mode comes from <html data-mode>, not the OS')
+        self.assertIn('[data-mode=', css)
 
-    def test_every_skin_and_own_theme_has_its_css(self):
+    def test_the_own_themes_have_their_css_and_lgp7_is_loaded(self):
         static = Path(SETTINGS_FILE).parent / 'static'
-        css = (static / 'skins.css').read_text() + (static / 'themes.css').read_text()
-        for skin in appearance.SKINS:
-            if skin != 'none':
-                self.assertIn(f'html[data-skin="{skin}"]', css)
+        css = (static / 'themes.css').read_text()
         for theme in ('ludicrous', 'ludicrous-light', 'hacker', 'borland'):
             self.assertIn(f'.cm-s-{theme}', css)
-        self.assertIn('href="/static/skins.css"', (static / 'index.html').read_text())
+        self.assertIn('href="/static/vendor/lgp7/lgp7.css"', (static / 'index.html').read_text())
 
     def test_selawik_is_vendored_and_checked(self):
         static = Path(SETTINGS_FILE).parent / 'static'
@@ -188,6 +250,17 @@ class FirstRunTest(unittest.TestCase):
             settings_module.write_root(Path('/d'), empty)
             self.assertEqual(empty.read_text(), 'roots = ["/d"]\n\n[plugins]\nenabled = []\n')
 
+    def test_agent_cli_key_replaced_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            user = Path(folder) / 'settings.user.toml'
+            user.write_text('# mine\nport = 1\nagent_cli = "vibe"\n\n[plugins]\nenabled = []\n')
+            settings_module.write_agent_cli('/opt/harness/bin/agent', user)
+            self.assertEqual(user.read_text(), '# mine\nport = 1\nagent_cli = "/opt/harness/bin/agent"\n\n[plugins]\nenabled = []\n')
+            empty = Path(folder) / 'empty.toml'
+            empty.write_text('[plugins]\nenabled = []\n')
+            settings_module.write_agent_cli('auto', empty)
+            self.assertEqual(empty.read_text(), 'agent_cli = "auto"\n\n[plugins]\nenabled = []\n')
+
 class LanguagesTest(unittest.TestCase):
     def test_name_extension_and_shebang(self):
         self.assertEqual(language_of('infra/main.tf'), 'terraform')
@@ -209,7 +282,7 @@ class AppearanceTest(unittest.TestCase):
             user.write_text('# mine\nroot = "~"\n\n[appearance]\ntheme_dark = "nord"\n\n# plugins next\n[plugins]\nenabled = []\n')
             self.assertEqual(appearance.read(SETTINGS_FILE, user)['theme_dark'], 'nord')
             values = appearance.write({'code_font_size': 15}, SETTINGS_FILE, user)
-            self.assertEqual((values['theme_dark'], values['code_font_size'], values['code_font']), ('nord', 15, 'SF Mono'))
+            self.assertEqual((values['theme_dark'], values['code_font_size'], values['code_font']), ('nord', 15, 'JetBrains Mono'))
             self.assertEqual(
                 user.read_text(),
                 '# mine\nroot = "~"\n\n[appearance]\ntheme_dark = "nord"\ncode_font_size = 15\n\n# plugins next\n[plugins]\nenabled = []\n',

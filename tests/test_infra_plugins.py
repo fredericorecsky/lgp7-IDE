@@ -16,6 +16,13 @@ def rows(sections, title):
     return dict(next(section for section in sections if section['title'] == title)['rows'])
 
 
+def has_compose():
+    """docker plus its compose plugin — distro docker (e.g. 20.10) ships the binary without `compose`."""
+    if not shutil.which('docker'):
+        return False
+    return subprocess.run(['docker', 'compose', 'version'], capture_output=True).returncode == 0
+
+
 def field(number, value):
     """A protobuf field: varint for an int, length-delimited for bytes."""
     def varint(n):
@@ -103,7 +110,7 @@ class InfraPluginsTest(unittest.TestCase):
         info = rows(self.plugins.file_info(self.file('Dockerfile', 'FROM node:22 AS web\nEXPOSE 3000\nENV A=1 B=2\nUSER app\n', 'dockerfile')), 'Dockerfile')
         self.assertEqual((info['Stages'], info['Exposed ports'], info['ENV names'], info['Runs as']), ('web ← node:22', '3000', 'A, B', 'app'))
 
-    @unittest.skipUnless(shutil.which('docker'), 'needs docker')
+    @unittest.skipUnless(has_compose(), 'needs docker compose')
     def test_compose_never_shows_environment(self):
         text = 'services:\n  web:\n    image: nginx:1.27\n    ports: ["8080:80"]\n    environment:\n      TOKEN: plain-secret\n'
         found = self.plugins.file_info(self.file('compose.yaml', text, 'yaml'))

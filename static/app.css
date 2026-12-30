@@ -1,193 +1,40 @@
-/* Two columns: the options on the left, the open tabs on the right; stacked on a narrow screen. */
+/* Editor-only layer on top of the vendored LGP7 design (vendor/lgp7/lgp7.css): the tokens there are the look.
+   Here only what the editor adds itself: its own state colours and font settings, the views, notes, terminal. */
 :root {
-  --bg: #f7f7f5;
-  --panel: #ffffff;
-  --fg: #1f2328;
-  --muted: #6b7178;
-  --muted-2: #8b939c;
-  --line: #dcdfe3;
-  --accent: #2f6fde;
-  --dirty: #8fb0e6;
-  --dirty-idle: #c4c8ce;
-  --dirty-error: #f0a3a3;
-  --added: #e6f4ea;
-  --removed: #fbe9e9;
-  --changed: #fff6dc;
-  --mark-m: #b7791f;
-  --mark-a: #2f855a;
-  --mark-d: #c53030;
-  --mark-u: #6b7178;
-  --problem-error: #d1242f;
-  --problem-warning: #bf8700;
-  --problem-line-error: #fde8e8;
-  --problem-line-warning: #fdf3d8;
   --note-line: #e8f0fd;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --sans: "Selawik", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --panel-font: var(--sans); --panel-font-size: var(--text);
+  --code-font: var(--mono); --code-font-size: 13px;
   color-scheme: light;
 }
-/* Dark mode: <html data-mode="dark">, set from Appearance (the OS's mode by default). */
 :root[data-mode="dark"] {
-  --bg: #16181b;
-  --panel: #1d2024;
-  --fg: #e3e6ea;
-  --muted: #8b929a;
-  --muted-2: #b6bdc6;
-  --line: #2e3237;
-  --accent: #6ea0ff;
-  --dirty: #4a6699;
-  --dirty-idle: #5a6068;
-  --dirty-error: #8a3a3f;
-  --added: #1d3324;
-  --removed: #3a1f22;
-  --changed: #3a321c;
-  --mark-m: #e0b354;
-  --mark-a: #68c58b;
-  --mark-d: #f07878;
-  --mark-u: #8b929a;
-  --problem-error: #ff6b6b;
-  --problem-warning: #e3b341;
-  --problem-line-error: #3d2226;
-  --problem-line-warning: #3a321c;
   --note-line: #222b3a;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body {
-  display: grid;
-  grid-template-columns: minmax(240px, 320px) 1fr;
-  background: var(--bg);
-  color: var(--fg);
-  font: 14px/1.45 var(--sans);
-}
-button, select { font: inherit; color: inherit; }
-button {
-  background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px; cursor: pointer;
-}
-button:hover { border-color: var(--accent); }
 button:focus-visible, select:focus-visible, .tree-item:focus-visible, .title:focus-visible, .tab:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 button.small { padding: 1px 8px; font-size: 12px; }
-select { width: 100%; padding: 4px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
-.muted { color: var(--muted); }
-.label { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-
-/* Left column */
-.side {
-  display: flex; flex-direction: column; min-height: 0; height: 100vh;
-  background: var(--panel); border-right: 1px solid var(--line);
-}
-.block { padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.block.grow { flex: 1; min-height: 0; overflow: auto; }
-/* The left panel's font and size from Worktree → Appearance (set on :root by appearance.js). */
-.tree { font-family: var(--panel-font, var(--mono)); font-size: var(--panel-font-size, 13px); }
 /* The worktree picker is interface chrome, not panel content: the interface font (Selawik, the open Segoe-metric
    font), whatever the panel font is set to. */
 #worktree { font-family: var(--sans); font-size: var(--panel-font-size, 13px); }
-.tree-item {
-  display: flex; gap: 6px; align-items: center; padding: 1px 4px; border-radius: 3px; cursor: pointer; white-space: nowrap;
-}
-.tree-item:hover { background: var(--bg); }
-.tree-item.deleted .name { text-decoration: line-through; color: var(--muted); }
-/* Ignored by git (.gitignore): dimmed and slanted, so it reads as not part of the project. */
-.tree-item.ignored .name { color: var(--muted); font-style: italic; opacity: 0.7; }
-.tree-item .twisty { width: 1em; color: var(--muted); }
-.tree-item .name { overflow: hidden; text-overflow: ellipsis; }
-.tree-children { padding-left: 14px; }
-.mark { margin-left: auto; font-size: 11px; font-weight: 700; }
-.mark.staged { color: var(--mark-a); }
-.mark-M { color: var(--mark-m); } .mark-A { color: var(--mark-a); } .mark-D { color: var(--mark-d); } .mark-U { color: var(--mark-u); }
-
-/* Section titles open a menu to their right */
-.title {
-  border: 0; background: none; padding: 0; font: inherit; color: inherit; letter-spacing: inherit;
-  text-transform: inherit; cursor: pointer;
-}
-.title::after { content: " ▸"; }
-.title[aria-expanded="true"]::after { content: " ◂"; }
-.title:hover { color: var(--fg); }
+.tree { font-family: var(--panel-font, var(--mono)); font-size: var(--panel-font-size, 13px); }
+/* The title's alert dot (a problem on the worktree) is the editor's own. */
 .title.alert::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--problem-error); vertical-align: 1px; }
-.title .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.menu {
-  position: fixed; z-index: 10; min-width: 12em; padding: 4px; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
-}
-.menu-item {
-  display: flex; gap: 6px; width: 100%; border: 0; border-radius: 4px; padding: 4px 8px; background: none;
-  text-align: left; font-size: 13px;
-}
-.menu-item:hover, .menu-item:focus-visible { background: var(--bg); outline: none; }
-.menu-item .check { width: 1em; color: var(--accent); }
-.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-/* A section title's menu, as a page over the right column. */
-.main { position: relative; }
-.menu-page { position: absolute; inset: 0; z-index: 10; padding: 32px 40px; background: var(--bg); overflow: auto; }
-/* The page menu's header: the back button (←, same as an app page's) and the title. A click outside the page does
-   not close it — only the back button or Escape does. */
-.menu-page-header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-.menu-page-title { margin: 0; font-size: 20px; font-weight: 600; }
-.menu-page-subtitle { margin: -8px 0 18px; font-size: 13px; color: var(--muted); }
-.menu-page-body { display: grid; grid-template-columns: minmax(14rem, 28rem) minmax(12rem, 26rem); gap: 40px; align-items: start; }
-.menu-page-items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-.menu-page-about { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
-.menu-toggle { gap: 8px; }
-.menu-toggle .switch-text { order: 1; }
-.menu-toggle .menu-toggle-label { order: 2; }
-.menu-toggle .switch-track { order: 0; }
-.menu-page-items .menu-item { font-size: 15px; width: auto; }
-.menu-page-items hr { align-self: stretch; border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
-/* An app page (Plugins, Appearance, Code editor, Help): over the right column, above the menu that opened it —
-   not a tab; the back button (or a click outside, or Escape) returns to that menu. */
-.app-page { position: absolute; inset: 0; z-index: 11; display: flex; flex-direction: column; background: var(--bg); }
-.app-page-header { display: flex; align-items: center; gap: 14px; padding: 24px 32px 0; }
-.app-page-content { position: relative; flex: 1; min-height: 0; }
-/* A page of controls (Appearance, Code editor). */
-.page { flex-direction: column; padding: 24px 32px; overflow: auto; max-width: 48rem; }
-
-/* Right column */
-.main { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-.tabbar { display: flex; align-items: center; gap: 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }
-.tab {
-  display: flex; align-items: center; gap: 7px; padding: 7px 12px 7px 8px; border-right: 1px solid var(--line);
-  white-space: nowrap; cursor: pointer; font-size: 15px; color: var(--muted);
-}
-.tab.active { color: var(--fg); background: var(--bg); }
-.tab .kind { font-size: 13px; color: var(--muted); }
-/* The frame of a tab and its view: blue while typing unsaved changes, light gray after a pause, light red while
-   plugins report an error (also on a saved file). */
-.tab.dirty, .view.dirty { --frame: var(--dirty); }
-.tab.idle, .view.idle { --frame: var(--dirty-idle); }
-.tab.has-errors, .view.has-errors { --frame: var(--dirty-error); }
-.tab.dirty, .tab.has-errors { box-shadow: inset 0 0 0 2px var(--frame); color: var(--fg); }
-.view.dirty::after, .view.has-errors::after {
-  content: ""; position: absolute; inset: 0; border: 2px solid var(--frame); pointer-events: none; z-index: 5;
-}
-.tab .close { border: 0; background: none; padding: 0 3px; font-size: 16px; line-height: 1; color: var(--muted); }
-.views { position: relative; flex: 1; min-height: 0; }
-.view { position: absolute; inset: 0; display: flex; min-width: 0; }
-.view[hidden] { display: none; }
 /* Markdown layouts: a click on the active tab goes split -> preview only -> file only. */
 .view[data-layout="preview"] > .pane:first-child, .view[data-layout="file"] > .pane + .pane { display: none; }
 .view[data-layout="preview"] > .pane + .pane { border-left: 0; }
 /* Appearance → Preview side "left": in a split view the preview pane (the second in the DOM) comes first. */
 html[data-preview-side="left"] .view.with-preview[data-layout="split"] { flex-direction: row-reverse; }
 html[data-preview-side="left"] .view.with-preview[data-layout="split"] > .pane + .pane { border-left: 0; border-right: 1px solid var(--line); }
-/* The action screen's two columns share the width, the actions' side wider (4:3, their widest sizes), shrinking
-   evenly together on a narrower window; when they no longer fit side by side they stack, the metadata (User
-   details) on top (wrap-reverse puts the second column's row first). */
-.empty {
-  height: 100%; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: center; gap: 32px;
-  padding: 24px; overflow: auto;
-}
-.empty-main { flex: 4 1 18rem; max-width: 36rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* The lobby's two columns (.lobby, .lobby-main) are laid out by the vendored design; the editor only adds
+   the metadata column beside the actions (Changed view). */
 /* The worktree's metadata beside the actions (Changed view). */
-.worktree-info { flex: 3 1 13.5rem; max-width: 27.5rem; min-width: 0; padding-left: 24px; border-left: 1px solid var(--line); font-size: 13px; }
+.worktree-info { flex: 3 1 13.5rem; max-width: 27.5rem; min-width: 0; padding-left: 24px; border-left: 0; font-size: 13px; }
 .worktree-info[hidden] { display: none; }
-.worktree-info h3 { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+/* Section titles (User details, Branch, Worktree, Notes): big, thin, lowercase, the accent. */
+.worktree-info h3 { margin: 14px 0 4px; font-size: 18px; font-weight: 200; letter-spacing: 0; text-transform: lowercase; color: var(--accent); }
 .worktree-info h3:first-child { margin-top: 0; }
 .worktree-info p, .worktree-info ul { margin: 0; }
 .worktree-info ul { padding: 0; list-style: none; }
@@ -200,51 +47,95 @@ html[data-preview-side="left"] .view.with-preview[data-layout="split"] > .pane +
 .note-item:hover, .note-item:focus-visible { background: var(--bg); }
 .note-place { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .note-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-/* The Notes page's list reuses the note item's look (above); just its own list shell. */
-.notes-list { list-style: none; margin: 12px 0 0; padding: 0; }
-.notes-list li { display: block; }
-.empty[hidden] { display: none; }
-/* The hint under the actions: 12px, the pivot's size. All sizing stays in CSS, per context. */
-.empty-main > p { margin: 0; font-size: 12px; }
-/* Which files view is on, on the action screen: both names clickable, the current one in the text colour. */
-.mode-pivot { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
-.mode-pivot [data-view] { cursor: pointer; }
-.mode-pivot [data-view]:hover { text-decoration: underline; }
-.mode-pivot .current { color: var(--fg); font-weight: 600; }
-/* The notification bar (components/toast.js): across the top, slides in, leaves after a few seconds. */
-.toast {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; gap: 10px; align-items: baseline;
-  padding: 6px 16px; background: var(--fg); color: var(--bg); font-size: 13px;
-  transform: translateY(-100%); transition: transform 0.2s ease-out; pointer-events: none;
-}
-.toast.shown { transform: translateY(0); }
-@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
-.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 6px 16px; }
-button.primary:hover { filter: brightness(1.08); }
+/* The Notes page's table (notestable.js): a generic table in the design's tokens only — hairline rows, lowercase
+   muted headers, the note in the code font since notes often carry commands to copy. Candidate to move to the
+   vendored design as its table component. */
+/* The Notes page is the menu page's grid with the content column fluid, so the table fills the right side; the
+   page itself is not capped at the controls' 48rem (that cap left a ghost space on the right). */
+/* Portable component CSS (the markup contract is in the matching .js — notestable.js, runbook.js): the notes
+   table and the runbook page. Design tokens only, so each block can move to the vendored design
+   (static/vendor/lgp7) with its markup unchanged; the editor keeps only the wiring (api, terminal). The chat,
+   codeblock, markdown and clipboard pieces are already vendored — their CSS lives in vendor/lgp7/lgp7.css. */
+/* The Notes page is the vendored ludicrama (vendor/lgp7): the notes list is one section, the opened note the
+   next — a click on a row pans the strip horizontally. The section contents fill their section. */
+.notes-page { flex: 1; min-width: 0; min-height: 0; }
+/* ludi-backport: the vendor pads every ludicrama section 10rem at the top for its floating title — right when the
+   title shows, dead when it is hidden. The Notes page passes no title (the sheet header from the menu says Notes),
+   so the list starts at the top. Drop if ludi frees the padding itself when no title is passed. */
+.notes-page .ludicrama-section { padding-top: var(--space-5); }
+.notes-list, .notes-detail, .notes-edit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.notes-edit-field { flex: 1; min-height: 12rem; resize: vertical; font-family: var(--mono); }
+.notes-actions { flex: 1; min-height: 0; }
+.notes-detail > .runbook { flex: 1; height: auto; min-height: 0; }
+.notes-list-head { margin-bottom: 10px; }
+.notes-empty { margin-top: 4px; }
+.note-doc .note-place { font-family: var(--mono); font-size: var(--text-xs); }
+.note-doc .note-text { white-space: pre-wrap; }
+.note-doc .note-quote { padding: 4px 8px; border-left: 2px solid var(--line); font: var(--text-xs)/1.5 var(--mono); white-space: pre-wrap; }
+.notes-table-wrap { overflow-x: auto; }
+/* One line per row: fixed layout, every cell ellipsized (the full text on hover, the note in full in the detail). */
+.notes-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); table-layout: fixed; }
+.notes-table th { text-align: left; font-weight: 400; font-size: var(--text-xs); text-transform: lowercase; color: var(--accent); padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes-table th:nth-child(1) { width: 15rem; }
+.notes-table th:nth-child(3) { width: 18rem; }
+.notes-table td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes-table tbody tr { cursor: pointer; }
+.notes-table tbody tr:hover .text { color: var(--accent); }
+.notes-table .place { font-family: var(--mono); font-size: var(--text-xs); color: var(--muted); }
+.notes-table .text { font-family: var(--mono); font-size: var(--text-xs); }
+.notes-table .reply { font-size: var(--text-xs); color: var(--muted); }
+/* The opened note in the detail section: scrollable, the Markdown document in the design's doc styles. */
+.note-doc { flex: 1; min-height: 0; overflow: auto; }
+.note-doc .note-doc-body, .note-doc .note-reply-body { max-width: none; }
+.note-reply-head { margin: 20px 0 6px; font-size: 15px; font-weight: 400; color: var(--accent); text-transform: lowercase; }
+/* The runbook component: a title row (only on the Notes page — a runbook file's tab cycles to the source instead)
+   over the split — the Markdown document on the left, the runbook's own terminal on the right. The steps are the
+   document's code blocks; each block's header row carries the step tools: a done checkbox and a result button
+   next to the copy button (copy also ticks the step). A step's pasted result shows as a quote under its block. */
+/* flex/min-width so a runbook fills its whole tab (.view is a flex row), not just its content's width. */
+.runbook { display: flex; flex-direction: column; flex: 1; min-width: 0; height: 100%; min-height: 0; }
+.runbook-title-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.runbook-title { flex: 1; margin: 0; font-size: 18px; font-weight: 400; color: var(--accent); text-transform: lowercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runbook-body { display: flex; flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.runbook-doc { flex: 1.4; padding: 12px 16px; }
+.runbook-term { position: relative; flex: 1; border-left: 1px solid var(--line); padding: 0; }
+.runbook-doc-body .step-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: var(--text-xs); color: var(--muted); }
+.runbook-doc-body .step-done { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.runbook-doc-body .step-done input { accent-color: var(--accent); }
+.runbook-doc-body .step-result-text { margin: 4px 0 12px; padding: 4px 8px; border-left: 2px solid var(--line); color: var(--muted); font: var(--text-xs)/1.5 var(--mono); white-space: pre-wrap; }
+.runbook-doc-body .step-status { font-size: var(--text-xs); }
+/* Runbook variables: the form row over the document, a filled ${name} underlined in the accent (hover names it),
+   a valueless one red and blocking copy/to-terminal. */
+.runbook-vars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
+.runbook-var { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-xs); }
+.runbook-var .field { width: 12em; }
+.runbook-doc-body .var-fill { text-decoration: underline; text-decoration-color: var(--accent); cursor: help; }
+.runbook-doc-body .var-missing { color: #e5534b; }
+.note-title { font-weight: 500; }
+/* The note's type in the notes table, when it is not the plain default */
+.note-type { margin-left: 8px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--accent); font-size: 0.85em; }
+/* Worktree → Agent CLI: the chat itself is the vendored component (bubbles, Markdown answers, composer); the
+   editor adds only the run's meta line inside the agent's bubble. */
+.pane.ai-page { max-width: none; overflow: hidden; }
+.ai-toolbar { display: flex; align-items: center; gap: 1rem; padding: 0.25rem 0.5rem; font-size: var(--text-xs); }
+.ai-meta { margin: 6px 0 0; font-size: var(--text-xs); }
+.lobby[hidden] { display: none; }
+/* Which files view is on, on the action screen (.mode-pivot) and the action list (.actions): the vendored design
+   owns their look (text entries, the pivot a pair of thin words); the accent only under the pointer. */
+.mode-pivot [data-view]:hover { color: var(--accent); }
 button:disabled { opacity: 0.6; cursor: progress; }
 .commit-box { width: min(36rem, 100%); margin-bottom: 20px; display: flex; flex-direction: column; gap: 8px; }
 .commit-box[hidden] { display: none; }
-.commit-box textarea, .field {
-  width: 100%; padding: 8px 10px; font: 13px/1.5 var(--mono); color: var(--fg); background: var(--panel);
-  border: 1px solid var(--line); border-radius: 4px; resize: vertical;
-}
+/* The commit button is a literal bordered button, like a dialog's (the design's text buttons stay text). */
+.commit-box button { background: transparent; border: 2px solid var(--lgp-fg); color: var(--lgp-fg); padding: 4px 18px; font-weight: 400; }
+.commit-box button:hover { background: var(--accent); border-color: var(--accent); color: #fff; text-decoration: none; }
+.commit-box .row { justify-content: flex-start; flex-direction: row-reverse; }
 .commit-box textarea:focus, .field:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 #commit-result { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
 #commit-result.error { color: var(--mark-d); }
+/* A failed commit's full error, scrollable in the dialog (the box only says it failed). */
+.note-quote.commit-error { max-height: 16rem; }
 
-/* Folder pickers (pathpicker.js): crumbs and entries */
-.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-family: var(--mono); font-size: 13px; }
-.crumb { border: 0; background: none; padding: 1px 4px; color: var(--accent); }
-.crumb:last-child { color: var(--fg); font-weight: 600; }
-.folders {
-  list-style: none; margin: 8px 0; padding: 4px; height: 14rem; overflow: auto;
-  border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 13px;
-}
-.folders li { padding: 2px 6px; border-radius: 3px; }
-.folders .folder, .folders .file { cursor: pointer; }
-.folders .folder:hover, .folders .folder:focus-visible, .folders .file:hover, .folders .file:focus-visible { background: var(--bg); outline: none; }
-.folders .picked { background: var(--bg); box-shadow: inset 2px 0 0 var(--accent); }
 .toggle { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .toggle[hidden] { display: none; }
 .pane { flex: 1; min-width: 0; height: 100%; overflow: auto; }
@@ -272,9 +163,9 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .note-widget .note-quote { margin: 0; max-height: 8rem; }
 /* The model's reply on a note, read-only for the user. */
 .note-reply { margin: 4px 0 0; padding-left: 6px; border-left: 2px solid var(--line); color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* A note row in a list: the note itself, then its Done button. */
-.notes-list li, .notes li { display: flex; align-items: center; gap: 6px; }
-.notes-list li .note-item, .notes li .note-item { flex: 1; min-width: 0; }
+/* A note row in the information panel's list: the note itself, then its Done button. */
+.notes li { display: flex; align-items: center; gap: 6px; }
+.notes li .note-item { flex: 1; min-width: 0; }
 /* An enabled plugin that does not work: muted row, still with its switch (the why is in the side pane / log). */
 .plugins-entry.plugins-failing .plugins-name, .plugins-entry.plugins-failing .plugins-state { color: var(--muted); }
 .preview-frame, .raw-frame { width: 100%; height: 100%; border: 0; }
@@ -291,6 +182,11 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .diff tr.delete td.old, .diff tr.replace td.old { background: var(--removed); }
 .diff tr.insert td.new, .diff tr.replace td.new { background: var(--added); }
 .diff tr.fold td { text-align: center; color: var(--muted); background: var(--bg); }
+/* The diff and blame tables sit in a theme-scoped CodeMirror container, so the active theme's cm-* token colours
+   apply; the page keeps its own background — only the row backgrounds mark changes. */
+.pane .diff-cm.CodeMirror, .pane .blame-cm.CodeMirror { height: auto; background: transparent; color: inherit; }
+.diff .word-del { text-decoration: line-through; }
+.diff .word-add { text-decoration: underline; }
 
 /* Terminal colours in 'ansi' text (views.js renderAnsi): readable on light and dark themes */
 .ansi-1 { font-weight: 700; }
@@ -344,13 +240,6 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .problem-mark.problem-warning { text-decoration: underline wavy var(--problem-warning); text-decoration-skip-ink: none; }
 .problem-line-error { background: var(--problem-line-error); }
 .problem-line-warning { background: var(--problem-line-warning); }
-/* The modal (components/modal.js): every dialog. Buttons wrap rather than overflow. */
-.modal { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); padding: 18px 20px; max-width: none; }
-.modal::backdrop { background: rgb(0 0 0 / 35%); }
-/* A desktop page: dialogs are roomy; buttons wrap rather than overflow on a narrow window. */
-.modal-small { width: min(30rem, 92vw); }
-.modal-medium { width: min(44rem, 92vw); }
-.modal-large { width: min(60rem, 92vw); }
 /* Plugins page (Worktree → Plugins): a page like the others, with a pivot (plugins, log) under the title. The
    plugins tab reuses the menu page's shape (as Worktree's own menu): items on the left, the hovered or focused
    plugin's description on the right; a picked one (clicked) also shows its own log lines there. Smaller than a
@@ -360,6 +249,7 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .plugins-list .menu-item { font-size: 13px; }
 .plugins-off .plugins-name { color: var(--muted); }
 .plugins-state { font-family: var(--mono); font-size: 11px; }
+.plugins-user { font-family: var(--mono); font-size: 10px; color: var(--muted); border: 1px solid var(--muted); border-radius: 3px; padding: 0 4px; }
 .plugins-name[aria-pressed="true"] { color: var(--accent); }
 .plugins-why { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugins-about { min-width: 0; overflow-wrap: anywhere; }
@@ -371,31 +261,35 @@ button:disabled { opacity: 0.6; cursor: progress; }
   flex: 1; overflow: auto; margin: 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line);
   border-radius: 4px; font: 12px/1.5 var(--mono); white-space: pre-wrap;
 }
-/* A toggle (role=switch): the state in words beside a small track; the words carry it, the shape repeats it. */
-.switch { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; cursor: pointer; }
-.switch-track { position: relative; width: 30px; height: 16px; border-radius: 8px; background: var(--line); transition: background 0.15s; }
-.switch-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); transition: left 0.15s; }
-.switch[aria-checked="true"] .switch-track { background: var(--accent); }
-.switch[aria-checked="true"] .switch-thumb { left: 16px; }
-.switch-text { width: 2em; font-size: 12px; color: var(--muted); }
-@media (prefers-reduced-motion: reduce) { .switch-track, .switch-thumb { transition: none; } }
-.modal-title { margin-bottom: 8px; }
-.modal-message { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .modal-where { margin: 0 0 6px; font-family: var(--mono); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 /* In the note modal, a note on a file says where as a link that opens the file's tab. */
 a.modal-where { color: var(--accent); text-decoration: underline; cursor: pointer; }
-.modal-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
-button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark-d); }
-
-@media (max-width: 800px) {
-  body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .side { height: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); }
-  .main { height: auto; min-height: 55vh; }
-}
+/* The add-a-note button (info panel, Notes page): a small literal button, as in dialogs. */
+.add-note { border: 2px solid var(--lgp-fg); }
+.add-note:hover { background: var(--accent); border-color: var(--accent); color: #fff; text-decoration: none; }
 
 .appearance-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
 /* A row's label (Appearance, Code editor): one unit bigger than the page text, a lighter gray than the rest. */
 .appearance-row > span { font-size: 15px; color: var(--muted-2); }
+/* The info view's file-operation buttons (tracked: delete/ignore/move/stash; not: delete/ignore/move/add), a row
+   before the Text section, and the Notes page's action row (done/save/delete). ludi-backport: outside dialogs ludi
+   v0.4.0 renders every button as plain text, so these get the dialog button's literal look by hand (text inside a
+   border, rectangular), as .add-note does — drop if ludi grows bordered buttons outside modals. */
+.info-git-buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+.notes-actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.info-git-buttons button, .notes-actions-row button { background: transparent; border: 2px solid var(--lgp-fg); padding: 4px 18px; font-weight: 400; }
+.info-git-buttons button:hover, .notes-actions-row button:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); text-decoration: none; }
+/* Settings page: the pivot row on top, the section under it. ludi-backport: the vendor caps .page at 48rem and
+   .menu-page-body at two narrow columns — both overridden here so the dropdown rows' selects get the space to the
+   right of their label, and the body capped at 80% of the screen so wide windows don't stretch rows absurdly. If
+   ludi grows a page-width rule, drop these four. */
+.pane.page.settings-page { max-width: none; }
+.settings-body { width: 80%; min-width: 0; }
+.settings-section { max-width: none; }
+.appearance-row > select { width: 100%; min-width: 0; }
+/* ludi-backport: with the wide body the switch would sit at the far right edge; cap the row so it stays beside
+   its label. */
+.behaviour-row { max-width: 44rem; }
 /* The Behaviours page: a row per switch, the label and its hint on the left, the switch on the right. */
 .behaviour-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 8px 0; }
 .behaviour-label { font-size: 15px; color: var(--muted-2); }
@@ -409,6 +303,9 @@ button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark
 .shortcut-hint { margin: 0 0 8px; font-size: 13px; }
 .shortcut-field { padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font: inherit; color: inherit; }
 .shortcut-field.shortcut-combination { width: 8rem; }
+.shortcut-row-wrap { margin-bottom: 6px; }
+.shortcut-desc { margin: 0; font-size: var(--text-xs); }
+.shortcut-warn { margin: 2px 0 0; font-size: var(--text-xs); color: var(--accent); min-height: 1em; }
 .shortcut-field.shortcut-name { flex: 1; min-width: 12rem; }
 .shortcut-pair { justify-content: flex-start; }
 /* A terminal tab: the pane pads, the host fills it; the vendored xterm.css sizes the screen inside the host. */
@@ -423,10 +320,6 @@ button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark
 
 /* Worktree → Help: the editor's documents in the page's own type (views.js helpView). */
 .doc-page { flex-direction: column; overflow: auto; padding: 20px 32px 48px; }
-/* A pivot row of text buttons (Help's documents, the Plugins page's plugins/log); the current one stands out. */
-.pivot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 16px; }
-.pivot button { border: 0; background: none; padding: 0; font-size: 13px; color: var(--muted); }
-.pivot button.current { color: var(--fg); font-weight: 600; }
 .doc { max-width: 52rem; font-size: 14px; line-height: 1.55; }
 .doc h1 { font-size: 26px; margin: 0 0 12px; }
 .doc h2 { font-size: 18px; margin: 28px 0 8px; }
@@ -435,8 +328,100 @@ button.danger { color: #fff; background: var(--mark-d); border-color: var(--mark
 .doc a { color: var(--accent); text-decoration: none; }
 .doc a.outside { color: inherit; }
 .doc code { font-family: var(--code-font, var(--mono)); font-size: 0.92em; }
-.doc pre { padding: 8px 10px; overflow: auto; border: 1px solid var(--line); }
+/* Fenced blocks in a doc are the vendored .codeblock (copy button included) — its CSS is in lgp7.css. */
 .doc table { border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
 .doc th, .doc td { text-align: left; vertical-align: top; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); }
 .doc hr { border: 0; border-top: 1px solid var(--line); }
 
+/* Page look that used to be the ludicrous skin, now always on. */
+.appearance-row { display: grid; grid-template-columns: 12rem 1fr; gap: 16px; }
+.appearance-row > span { text-transform: lowercase; color: var(--muted-2); }
+/* Shortcuts page: the text fields like the drop-downs (a field of the page's colours); a worktree shortcut's row is a
+   plain flex line of the two fields and its button. */
+.shortcut-field { background: var(--lgp-field); color: var(--lgp-field-fg); border: 0; border-radius: 0; font-family: var(--sans); font-weight: 300; padding: 4px 6px; }
+.shortcut-pair { display: flex; gap: 10px; }
+.shortcut-sub { text-transform: lowercase; }
+/* Plugins page: a menu-shaped list, not a page of big type — rows are compact, the names smaller than a menu
+   item's (26px), the toggle at its normal size; [ok] and [fail] in words, the same colour as the text. */
+.plugins-log { background: transparent; border: 0; padding: 0; color: var(--muted); }
+.plugins-entry { display: flex; gap: 10px; align-items: center; padding: 1px 0; width: 100%; }
+.plugins-state { font-family: var(--sans); font-size: 15px; font-weight: 400; }
+.plugins-name { font-size: 18px; font-weight: 300; letter-spacing: -0.2px; line-height: 1.3; text-transform: none; }
+.plugins-off .plugins-name { color: var(--lgp-dim); }
+.plugins-name[aria-pressed="true"] { color: var(--accent); }
+.plugins-why { font-size: 13px; }
+.plugins-summary { font-size: 20px; font-weight: 200; }
+.plugins-more { font-size: 14px; font-weight: 300; }
+.plugins-sub { font-size: 18px; color: var(--accent); }
+/* The toggle, Metro style: "on"/"off" in words, then a square track outlined in the text colour; on, the track
+   fills with the accent and a solid thumb sits at its end. */
+.switch { gap: 10px; flex-direction: row-reverse; padding: 0; }
+.switch-text { width: 1.8em; font-size: 15px; font-weight: 300; color: var(--lgp-fg); text-align: left; }
+.switch-track { width: 46px; height: 20px; border-radius: 0; background: transparent; border: 2px solid var(--lgp-fg); box-sizing: border-box; }
+.switch-thumb { top: -4px; left: -2px; width: 12px; height: 24px; border-radius: 0; background: var(--lgp-fg); }
+.switch[aria-checked="true"] .switch-track { background: var(--accent); background-clip: content-box; padding: 2px; }
+.switch[aria-checked="true"] .switch-thumb { left: 32px; }
+.switch:hover .switch-track { border-color: var(--accent); }
+/* A title's menu as a page (panorama-like): the name huge and thin, the items in the action list's type. */
+.menu-page { background: var(--lgp-bg); padding: 24px 40px; }
+.menu-page-title { font-size: 56px; font-weight: 200; letter-spacing: -1.5px; text-transform: lowercase; margin: 0 0 20px; color: var(--lgp-fg); }
+.sheet { background: var(--lgp-bg); }
+.sheet-header { padding: 20px 40px 0; }
+.sheet-back { font-size: 26px; font-weight: 200; }
+.menu-page-items:not(.plugins-list) .menu-item { font-size: 26px; font-weight: 200; letter-spacing: -0.3px; padding: 0; line-height: 1.35; background: transparent; text-transform: lowercase; }
+.menu-page-items .menu-item:hover,
+.menu-page-items .menu-item:focus-visible { color: var(--accent); background: transparent; }
+.menu-page-items .menu-item .check { color: var(--accent); width: 1.1em; }
+.menu-page-items hr { border: 0; margin: 10px 0; }
+/* A page of controls (Appearance). */
+.page .label { font-size: 56px; letter-spacing: -1.5px; margin-bottom: 20px; }
+/* Files view indicator: a pivot-like pair, the current one bright, the other dimmed. */
+.lobby-main > .mode-pivot { font-size: 18px; font-weight: 200; gap: 18px; color: var(--lgp-dim); margin-bottom: 6px; }
+.mode-pivot .current { color: var(--lgp-fg); font-weight: 200; }
+/* Notification bar: the accent across the top, the source in bold, the message beside it, lowercase. */
+.toast { padding: 8px 40px; font-size: 15px; font-weight: 300; text-transform: lowercase; }
+.toast strong { font-weight: 600; }
+/* Help and the other documents: a pivot row of their names, thin headings, the page's colours. */
+.doc-page { padding: 16px 40px 48px; }
+.pivot { gap: 4px 22px; margin-bottom: 12px; }
+.pivot button { font-size: 22px; font-weight: 200; color: var(--lgp-dim); text-transform: lowercase; }
+.pivot button.current { color: var(--lgp-fg); font-weight: 200; }
+.pivot button:hover { color: var(--accent); }
+.doc { font-size: 15px; font-weight: 300; }
+.doc h1 { font-size: 48px; font-weight: 200; letter-spacing: -1.2px; text-transform: lowercase; }
+.doc h2 { font-size: 28px; font-weight: 200; letter-spacing: -0.4px; text-transform: lowercase; }
+.doc h3 { font-size: 19px; font-weight: 300; text-transform: lowercase; color: var(--accent); }
+.doc strong { font-weight: 600; }
+.doc pre { border: 0; padding: 0 0 0 14px; border-left: 2px solid var(--lgp-dim); }
+.doc th { font-weight: 400; color: var(--muted); }
+.doc th, .doc td { border-bottom-color: var(--line); }
+.menu-page-about { font-size: 20px; font-weight: 200; color: var(--muted); padding-top: 6px; }
+.menu-page-items .menu-toggle { gap: 12px; align-items: center; }
+.menu-page-items .menu-toggle .switch-text { font-size: 15px; width: 1.8em; }
+.menu-page-items .menu-toggle .menu-toggle-label { font-size: 26px; font-weight: 200; }
+/* In a menu page the toggle reads like the plugins page's: "on", the track, then what it switches. */
+.menu-page-items .menu-toggle { flex-direction: row; }
+.menu-page-items .menu-toggle .switch-text { order: 0; }
+.menu-page-items .menu-toggle .switch-track { order: 1; }
+.menu-page-items .menu-toggle .menu-toggle-label { order: 2; }
+/* A menu page's subtitle: what to press, quiet, under the huge name. */
+.menu-page-subtitle { margin: -14px 0 22px; font-size: 15px; font-weight: 300; color: var(--muted); }
+/* Choosing a folder (first run, change the root): the folders as a list in the interface's type, no box. */
+.folders { border: 0; padding: 0; height: 15rem; font-family: var(--sans); font-size: 20px; font-weight: 200; }
+.folders li { padding: 1px 0; }
+.folders .folder:hover,
+.folders .folder:focus-visible { background: transparent; color: var(--accent); }
+.folders .muted { font-size: 15px; }
+.modal .field { font-family: var(--sans); font-size: 15px; font-weight: 300; padding: 6px 8px; }
+.modal-message { font-size: 15px; font-weight: 300; line-height: 1.5; margin-bottom: 12px; }
+.modal-where { font-family: var(--sans); }
+
+/* The pin button on a tab (file, diff, terminal): pinned tabs survive a worktree switch. Icon: #icon-pin
+   (static/icons/pin.svg — the upstreamable ludi icon), flat and currentColor like the rest of the design. */
+.tab .pin { border: 0; background: none; padding: 0 3px; color: var(--muted); display: flex; align-items: center; cursor: pointer; }
+.tab .pin .icon { width: 14px; height: 14px; fill: currentColor; }
+.tab .pin:hover, .tab .pin:focus-visible { color: var(--fg); }
+.tab.pinned .pin { color: var(--accent); }
+
+/* Hidden svg symbol defs (the page's CSP has style-src 'self': no inline style attributes). */
+.icon-defs { display: none; }

@@ -1,14 +1,13 @@
-"""What the editor and its plugins need, and whether this machine has it: `make check-requirements`.
+"""What the editor and its plugins need, and whether this machine has it: `./lgp7 check`.
 
-Runs with the system's python3 and the standard library only, so it works before `make venv`. Reads files and asks
-programs their version; installs, starts and changes nothing. Docker's daemon and gh's login are asked read-only.
-Exit status 1 when something the editor itself needs is missing; plugins' needs only report.
+Runs with the system's python3 and the standard library only, so it works before `uv sync` made .venv. Reads files
+and asks programs their version; installs, starts and changes nothing. Docker's daemon and gh's login are asked
+read-only. Exit status 1 when something the editor itself needs is missing; plugins' needs only report.
 
 python -m editor.requirements_check --venv PATH --plugins-venv PATH
 """
 
 import argparse
-import hashlib
 import json
 import shutil
 import socket
@@ -112,23 +111,26 @@ def _core(report, venv):
     for tool in ('uv', 'git'):
         found = _version([tool, '--version'])
         report.line('ok' if found else 'missing', tool, found or 'not found', '' if found else FIX[tool])
+    pinned = '?'
+    try:
+        import tomllib
+        pyproject = tomllib.loads((PROJECT / 'pyproject.toml').read_text(encoding='utf-8'))
+        pinned = next((dep.split('==')[1] for dep in pyproject['project']['dependencies'] if dep.startswith('markdown==')), '?')
+    except (OSError, KeyError, IndexError, ImportError):
+        pass
+    lock = PROJECT / 'uv.lock'
+    report.line('ok' if lock.exists() else 'missing', 'uv.lock', 'present' if lock.exists() else 'missing', '' if lock.exists() else 'uv lock')
     python = Path(venv) / 'bin' / 'python'
-    pinned = next((line.split('==')[1].split()[0] for line in (PROJECT / 'requirements.txt').read_text().splitlines() if line.startswith('markdown==')), '?')
     if not python.exists():
-        report.line('missing', 'venv', f'{venv} not made', 'make venv')
+        report.line('missing', '.venv', f'{venv} not made', './lgp7 start (uv syncs it from uv.lock)')
     else:
         installed = _version([str(python), '-c', 'import markdown; print(markdown.__version__)'])
         same = installed == pinned
-        report.line('ok' if same else 'warn', 'venv', f'{venv}: markdown {installed or "missing"} (pinned {pinned})', '' if same else 'make venv')
-    sums = PROJECT / 'static' / 'vendor' / 'SHA256SUMS'
-    bad = []
-    for line in sums.read_text().splitlines():
-        digest, name = line.split(maxsplit=1)
-        path = sums.parent / name.lstrip('*')
-        if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-            bad.append(name)
-    total = len(sums.read_text().splitlines())
-    report.line('ok' if not bad else 'missing', 'vendored files', f'{total - len(bad)} of {total} match SHA256SUMS', '' if not bad else 'make vendor')
+        report.line('ok' if same else 'warn', '.venv', f'{venv}: markdown {installed or "missing"} (pinned {pinned})', '' if same else './lgp7 start (uv re-syncs the venv)')
+    from editor import vendor
+    bad = vendor.check()
+    total = len((PROJECT / 'static' / 'vendor' / 'SHA256SUMS').read_text().splitlines())
+    report.line('ok' if not bad else 'missing', 'vendored files', f'{total - len(bad)} of {total} match SHA256SUMS', '' if not bad else 'python -m editor.vendor')
 
 
 def _settings_section(report, settings):
@@ -138,7 +140,7 @@ def _settings_section(report, settings):
         report.line('warn', 'settings', 'not read (needs Python 3.11 or newer)')
         return
     if not user.exists():
-        report.line('ok', 'settings.user.toml', 'none yet: the first make run asks for the folder of your git checkouts')
+        report.line('ok', 'settings.user.toml', 'none yet: the first ./lgp7 start asks for the folder of your worktrees')
     else:
         roots = settings.get('roots') or [settings.get('root')]
         root = Path(str(roots[0])).expanduser()
@@ -154,7 +156,7 @@ def _settings_section(report, settings):
     else:
         report.line('ok', 'port', f'{port}: free')
     token = PROJECT / '.mcp-token'
-    report.line('ok', 'MCP token', '.mcp-token present' if token.exists() else 'made on the first make run')
+    report.line('ok', 'MCP token', '.mcp-token present' if token.exists() else 'made on the first ./lgp7 start')
 
 
 def _need(kind, name, plugins_venv, cache):
@@ -209,14 +211,14 @@ def _plugins(report, settings, plugins_venv):
         details = '; '.join(detail for *_, detail in [(k, n, d) for k, n, f, d in results]) or 'needs nothing more'
         if name not in enabled:
             state = 'off'
-            fix = 'make plugins-venv, then enable it in settings.user.toml' if any(k == 'venv' for k, _ in needs) else 'enable it in settings.user.toml'
+            fix = 'uv sync --project plugins, then enable it in settings.user.toml' if any(k == 'venv' for k, _ in needs) else 'enable it in settings.user.toml'
             if missing:
-                fix = FIX.get(missing[0][1], fix) if missing[0][0] != 'venv' else 'make plugins-venv'
+                fix = FIX.get(missing[0][1], fix) if missing[0][0] != 'venv' else 'uv sync --project plugins'
             report.line(state, name, details, fix)
             continue
         if missing:
             kind, need, _ = missing[0]
-            report.line('warn', name, details, 'make plugins-venv' if kind == 'venv' else 'gh auth login' if kind == 'login' else FIX.get(need, ''))
+            report.line('warn', name, details, 'uv sync --project plugins' if kind == 'venv' else 'gh auth login' if kind == 'login' else FIX.get(need, ''))
         elif weaker:
             report.line('ok', name, f'{details} (works with less)')
         else:
@@ -226,7 +228,7 @@ def _plugins(report, settings, plugins_venv):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='What the editor and its plugins need, and whether this machine has it.')
     parser.add_argument('--venv', default=str(PROJECT / '.venv'))
-    parser.add_argument('--plugins-venv', default=str(PROJECT / '.venv-plugins'))
+    parser.add_argument('--plugins-venv', default=str(PROJECT / 'plugins' / '.venv'))
     args = parser.parse_args(argv)
     report = Report()
     print(f'Editor at {PROJECT}')

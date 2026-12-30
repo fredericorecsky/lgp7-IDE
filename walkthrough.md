@@ -4,7 +4,7 @@ A quick tour for end users: get it from GitHub, run it, point it at your own sou
 code, and see the basics — files, diffs, committing, LLM notes, and the light/dark mode.
 MCP setup is intentionally skipped here; it is for LLM clients, see [docs/mcp.md](docs/mcp.md).
 
-Requires Python 3.11+, [uv](https://docs.astral.sh/uv/), git and make (macOS or Linux).
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/) and git (macOS or Linux).
 
 ## 1. Get it from GitHub
 
@@ -25,14 +25,13 @@ cd lgp7-ide-*
 ## 2. Install and run
 
 ```
-make check-requirements   # what this machine has / is missing; changes nothing
-make venv                 # creates .venv and installs the one dependency, hash-checked
-make run                  # starts the editor in the background, opens http://127.0.0.1:8765
+./lgp7 check              # what this machine has / is missing; changes nothing
+./lgp7 start              # uv creates .venv from uv.lock; opens http://127.0.0.1:8765 in the browser
 ```
 
 With Chromium or Chrome installed it opens as its own window on a dedicated browser
-profile; `NO_BROWSER=1 make run` just starts the server. `make stop` stops it,
-`make status` says whether it runs, `make logs` follows the log.
+profile; `./lgp7 start --no-open` just starts the server. `./lgp7 stop` stops it,
+`./lgp7 status` says whether it runs, `./lgp7 logs` follows the log.
 
 ## 3. Choose the base dir — your own source code
 
@@ -114,10 +113,10 @@ using the notes is just calling that tool.
 
 ![Notes page](walkthrough/14-notes.png)
 
-## 9. Appearance: skin, themes, light/dark mode
+## 9. Appearance: themes, light/dark mode
 
-**Worktree → Appearance** sets the page skin, the editor colour theme for light and dark
-mode, fonts and the preview side. *Light or dark* follows the OS by default; set it
+**Worktree → Appearance** sets the editor colour theme for light and dark
+mode, fonts and the preview side (the page itself is the LGP7 design, always on). *Light or dark* follows the OS by default; set it
 explicitly to force a mode:
 
 ![Appearance](walkthrough/15-appearance.png)
@@ -135,4 +134,4 @@ The preview serves local images from the app itself, so this file renders with i
 - **Terminal**: the *Terminal* action opens a terminal tab (xterm.js) in the worktree.
 - **Help**: Worktree → Help, or [docs/help.md](docs/help.md), covers every behaviour.
 - **Shortcuts**: Worktree → Shortcuts; editable in `settings.user.toml`.
-- Tests: `make test`. Full docs: [README.md](README.md), [QUICKSTART.md](QUICKSTART.md), [GUIDELINES.md](GUIDELINES.md), [docs/](docs/).
+- Tests: `python -m unittest discover -s tests -t .`. Full docs: [README.md](README.md), [QUICKSTART.md](QUICKSTART.md), [GUIDELINES.md](GUIDELINES.md), [docs/](docs/).

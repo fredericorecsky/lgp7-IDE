@@ -1,0 +1,28 @@
+[build-system]
+# Only metadata is read (the version below); package = false means nothing is ever built or installed.
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lgp7-ide"
+description = "LGP7 IDE: a local code viewer and editor for one person, in the browser"
+dynamic = ["version"]
+requires-python = ">=3.11"
+dependencies = [
+  # The Markdown preview. 3.8.1+ fixes CVE-2025-69534 (malformed HTML-like text crashing the parser).
+  "markdown==3.11.4",
+]
+
+[project.scripts]
+# For `uv tool install .` when the project becomes a package; the in-checkout entry point is ./lgp7.
+lgp7 = "editor.__main__:main"
+
+[tool.uv]
+# An application run from its folder, not a library to build.
+package = false
+# The "no release younger than two weeks" rule, as a relative span: uv accepts "2 weeks", so the date never moves.
+exclude-newer = "2 weeks"
+
+[tool.hatch.version]
+# The one version lives in editor/__init__.py (__version__, SEMVER); releases are git tags v<version>.
+path = "editor/__init__.py"

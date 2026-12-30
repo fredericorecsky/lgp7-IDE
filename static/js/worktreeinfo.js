@@ -1,14 +1,11 @@
 // The information panel beside the actions, by mode. Above everything, in both: the user details and, for a git
 // worktree, its place in the repository. Change mode (the Changed view): the branch, its remote
 // branch and how far it is, the pull request (from a plugin), what is changed, the last commits. Regular mode
-// (All files): the branch, the pull request in one line, and the last LLM notes. Only what is known
-// is shown.
+// (All files): the branch and the pull request in one line. (Notes live in the menu's Notes page, not here.)
+// Only what is known is shown.
 
-import { element } from './dom.js';
-import { doneButton, notePlace, replyBlock } from './note.js';
-import { isStaged } from './status.js';
-
-const SHOWN_NOTES = 3;
+import { element } from '/static/vendor/lgp7/js/index.js';
+import { isStaged } from '/static/vendor/lgp7/js/index.js';
 
 function remoteLine(upstream) {
   if (!upstream) return 'No remote branch (not pushed, or not tracking one).';
@@ -48,31 +45,6 @@ function gitLines(info, changes) {
   return parts;
 }
 
-// The newest notes first; a click edits one, its Done button clears it. With none, a button to leave one on the worktree.
-function noteLines(notes, { add, edit, changed }) {
-  const parts = [element('h3', { text: 'LLM notes' })];
-  if (!notes.length) {
-    const button = element('button', { type: 'button', class: 'small add-note', text: 'Add a note' });
-    button.addEventListener('click', add);
-    parts.push(button);
-    return parts;
-  }
-  const items = notes.slice(-SHOWN_NOTES).reverse().map((note) => {
-    const item = element(
-      'button',
-      { type: 'button', class: 'note-item', title: 'Edit or delete' },
-      element('span', { class: 'note-place', text: notePlace(note) }),
-      element('span', { class: 'note-text', text: note.text }),
-      replyBlock(note),
-    );
-    item.addEventListener('click', () => edit(note));
-    return element('li', {}, item, doneButton(note, changed));
-  });
-  parts.push(element('ul', { class: 'notes' }, ...items));
-  if (notes.length > SHOWN_NOTES) parts.push(element('p', { class: 'muted', text: `${notes.length - SHOWN_NOTES} older not shown` }));
-  return parts;
-}
-
 // Git's identities for commits in this worktree: author and committer, name and email. Shown above everything.
 function userLines(info) {
   const user = info.user;
@@ -109,14 +81,14 @@ function branchLines(info) {
   return parts;
 }
 
-// mode: 'changed' (change mode) or 'all' (regular mode). handlers: add() a note on the worktree, edit(note).
-export function renderWorktreeInfo(panel, { info, notes, changes, mode }, handlers) {
+// mode: 'changed' (change mode) or 'all' (regular mode).
+export function renderWorktreeInfo(panel, { info, changes, mode }) {
   const parts = [
     ...userLines(info),
     ...placeLines(info),
     ...(mode === 'changed'
       ? (info.branch ? gitLines(info, changes) : [])
-      : [...(info.branch ? branchLines(info) : []), ...noteLines(notes, handlers)]),
+      : (info.branch ? branchLines(info) : [])),
   ];
   panel.replaceChildren(...parts);
   panel.hidden = parts.length === 0;

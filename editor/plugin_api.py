@@ -24,6 +24,7 @@ Plugins get data and the PluginAPI below, nothing else: no HTTP, no page, no oth
 import logging
 import os
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from shutil import which
@@ -42,6 +43,9 @@ EVENTS = (
 MAX_OUTPUT_BYTES = 1_000_000
 # A notification's text is cut here: one line on the bar.
 NOTIFY_CHARS = 160
+# The plugins' folder and its uv-made environment (plugins/pyproject.toml, plugins/uv.lock -> plugins/.venv).
+PLUGINS_DIR = Path(__file__).resolve().parent.parent / 'plugins'
+_HELPER_ENV_SYNCING = False
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,45 @@ class PluginAPI:
         if '/' in program:
             return str(path) if path.is_file() else None
         return which(program)
+
+    def helper_python(self) -> str | None:
+        """The Python the plugin's helper scripts run with: the `python` setting when set (unchanged behaviour for
+        those who configured it), else plugins/.venv/bin/python when uv made it; None when neither is there."""
+        configured = self.settings.get('python')
+        if configured:
+            return self.which(str(Path(configured).expanduser()))
+        candidate = PLUGINS_DIR / '.venv' / 'bin' / 'python'
+        return str(candidate) if candidate.is_file() else None
+
+    def ensure_helper_env(self) -> bool:
+        """Make sure plugins/.venv exists: when it is missing and uv is on PATH, run `uv sync --project plugins
+        --locked` once, in the background (logged under this plugin's name). True when the helper Python is
+        there now; False while the sync runs (the plugin reports "preparing its environment") or without uv."""
+        if self.helper_python():
+            return True
+        global _HELPER_ENV_SYNCING
+        if _HELPER_ENV_SYNCING or not which('uv'):
+            return False
+        _HELPER_ENV_SYNCING = True
+
+        def sync():
+            global _HELPER_ENV_SYNCING
+            self.log('preparing the plugins environment: uv sync --project plugins --locked')
+            try:
+                result = subprocess.run(['uv', 'sync', '--project', str(PLUGINS_DIR), '--locked'],
+                                        capture_output=True, text=True, timeout=300, check=False)
+                if result.returncode == 0:
+                    self.log('the plugins environment is ready')
+                    self._on_notify(self.name, 'the plugins environment is ready (plugins/.venv)')
+                else:
+                    self.log(f'uv sync failed: {result.stderr.strip()[-200:]}')
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.log(f'uv sync failed: {error}')
+            finally:
+                _HELPER_ENV_SYNCING = False
+
+        threading.Thread(target=sync, daemon=True).start()
+        return False
 
     def run(
         self, argv: list[str], cwd: Path | None = None, input: str | None = None, timeout: float = 30,  # noqa: A002

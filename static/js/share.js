@@ -1,10 +1,13 @@
 // Sharing this page with the other clients of the server (the MCP client): it publishes what it shows (worktree,
 // tabs, selection, unsaved text) and carries out the tab commands it is sent. The server keeps it in memory only.
+// The commands arrive on the page's one SSE stream (events.js), together with all terminal output.
 
-import { publishView, waitForCommands } from './api.js';
+import { publishView } from './api.js';
+import { onCommands, startEvents } from './events.js';
+
+export { startEvents };
 
 const PUBLISH_DELAY_MS = 300;
-const RETRY_MS = 3000;
 
 // schedule() publishes the view a moment later, once a burst of edits or cursor moves has settled.
 export function createViewPublisher({ worktree, tabs }) {
@@ -32,16 +35,8 @@ export function createViewPublisher({ worktree, tabs }) {
   };
 }
 
-// Waits for commands for as long as the page is open; onCommand gets each one ({action, kind, path, worktree}).
-export async function listenForCommands(onCommand) {
-  let last = -1;
-  for (;;) {
-    try {
-      const answer = await waitForCommands(last);
-      for (const command of answer.commands) onCommand(command);
-      last = answer.last;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
-    }
-  }
+// Commands for as long as the page is open, on the one SSE stream started with startEvents(); onCommand gets each
+// one ({action, kind, path, worktree}).
+export function listenForCommands(onCommand) {
+  onCommands(onCommand);
 }

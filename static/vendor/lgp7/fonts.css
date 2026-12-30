@@ -1,0 +1,5 @@
+/* Selawik: an open font (SIL OFL 1.1) with Segoe UI's metrics, the interface font of the LGP7 skin.
+   Files and licence in src/fonts/. Where missing, the stack falls back to the system's interface font. */
+@font-face { font-family: "Selawik"; src: url("fonts/selawik-300.woff2") format("woff2"); font-weight: 300; font-display: swap; }
+@font-face { font-family: "Selawik"; src: url("fonts/selawik-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Selawik"; src: url("fonts/selawik-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }

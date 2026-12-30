@@ -86,8 +86,9 @@ def binary_section(path: Path) -> dict:
     return {'title': 'Content', 'rows': [['First bytes', head.hex(' ')]], 'text': None}
 
 
-def git_section(repo: Path, relative: str) -> dict | None:
-    facts = git.file_facts(repo, relative)
+def git_section(repo: Path, relative: str, facts: dict | None = None) -> dict | None:
+    if facts is None:
+        facts = git.file_facts(repo, relative)
     if facts is None:
         return None
     code = facts['status']

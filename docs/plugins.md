@@ -13,7 +13,7 @@ set up. To change the set, `settings.user.toml` gives its own list, which replac
 ```toml
 # settings.user.toml
 [plugins]
-enabled = ["python_syntax", "json_files", "ruff"]   # plugins/<name>.py, loaded and run in this order
+enabled = ["python_syntax", "json_files", "ruff", "my_own"]   # loaded and run in this order
 hook_timeout_sec = 10
 
 [plugins.ruff]                        # a plugin's own table, passed to it as api.settings
@@ -21,8 +21,11 @@ binary = ".venv-plugins/bin/ruff"
 ```
 
 Only listed plugins are imported. A name must be a Python identifier in lower case and match a file in
-`plugins/`. Settings are read at start: a change needs a restart. A test checks that every shipped plugin is
-listed in `settings.toml`.
+`plugins_user/` (your own, git-ignored like `settings.user.toml`) or `plugins/` (the shipped ones); the user
+folder wins, so your `ruff.py` shadows the shipped `ruff`. To add your own plugin: drop `my_own.py` in
+`plugins_user/`, add `"my_own"` to `enabled` here (or toggle it in the Plugins page, which writes the list for
+you) — the Plugins page marks user plugins. Settings are read at start: a change needs a restart. A test
+checks that every shipped plugin is listed in `settings.toml`.
 
 ## Writing a plugin
 
@@ -144,7 +147,7 @@ Worktree → Plugins lists each one with its message.
 
 Kept in memory per file and per plugin; a restart clears them. `GET /api/problems?w=&path=` returns them; the
 MCP tool `plugin_problems` returns them for one file or for every file. When a
-file's problems or a plugin's status change, the server sends a command on the UI's long poll and the UI fetches
+file's problems or a plugin's status change, the server pushes a command on the UI's SSE stream and the UI fetches
 the new state. The editor shows each problem as a wavy underline on its range and a tinted line; the
 message appears on hover.
 
@@ -172,15 +175,14 @@ request (from plugins). `PullRequest` is forge-neutral: any plugin may fill it; 
 
 - Prefer an external program called through `api.run` (ruff, `terraform fmt`, `bash -n`) over a Python import.
   Its path goes in the plugin's settings; `check()` reports it missing.
-- A plugin needing Python packages lists them in `plugins/requirements.in`. `make plugins-lock` pins them with
-  hashes into `plugins/requirements.txt` (uv, no release younger than two weeks); `make plugins-venv` installs
-  them with `--require-hashes` into the plugins' venv (`.venv-plugins` by default; `PLUGINS_VENV` in a git-ignored
-  `local.mk` moves it). Never at runtime, never in the
-  editor's venv.
-- The plugin itself stays standard library: it runs a helper script (`plugins/helpers/`) with the plugins' venv
-  Python, `-I`, as a separate process (text on stdin, JSON out), so the package never enters the server and a
-  crash fails one call. The venv's Python is the plugin's `python` setting; without it, `check()` makes the
-  plugin unavailable and says how to fix it.
+- A plugin needing Python packages lists them in `plugins/pyproject.toml`. `cd plugins && uv lock` pins them
+  with hashes into `plugins/uv.lock` (no release younger than two weeks); `uv sync --project plugins --locked`
+  installs them into the plugins' environment (`plugins/.venv`). Never at runtime, never in the editor's venv.
+- The plugin itself stays standard library: it runs a helper script (`plugins/helpers/`) with the plugins'
+  environment Python, `-I`, as a separate process (text on stdin, JSON out), so the package never enters the
+  server and a crash fails one call. The Python comes from `api.helper_python()`: the plugin's `python` setting
+  when set, else `plugins/.venv/bin/python`. When the environment is missing, `api.ensure_helper_env()` runs the
+  uv sync once in the background and the plugin reports "preparing its environment" until it is there.
 
 ## Shipped plugins
 
@@ -194,7 +196,7 @@ request (from plugins). `PullRequest` is forge-neutral: any plugin may fill it; 
 | `terraform_plan` | Info: a binary plan (`plan.out`, read as zip and protobuf) or its text output (`plan.out.txt`): summary, each resource's action and reason, output names, the prior state's size, the configuration's files, providers. Runs nothing; never shows a value (plans hold state, variables and sensitive outputs in clear) | `max_member_bytes` (50000000) |
 | `dockerfile` | Dockerfiles, read by the plugin (Docker never runs): unknown instructions, no FROM, bad JSON forms, dangling continuations (errors, refuse a save); untagged or latest images, unknown COPY --from stages, MAINTAINER, old ENV form (warnings); Info: stages, base images, ports, ARG and ENV names, USER, WORKDIR, ENTRYPOINT, CMD, HEALTHCHECK; and Docker on this machine, asked read-only (buildx history, image ls/inspect, ps; never build, run, pull or stop): recent builds of this file, their images, the containers on them, base images present | `binary` (`docker`), `docker_state` (true), `builds_checked` (20) |
 | `compose` | `compose.yaml`, `docker-compose*.yml`: `docker compose config --no-interpolate` (unsaved text on stdin; nothing starts, builds or pulls) while typing and after a save, as warnings; Info: services (image or build, ports, dependencies, profiles, volumes), networks, volumes, secrets, configs; never environments; and whether the project runs (`docker compose ps --all`, read-only): each container's service, state, status, ports | `binary` (`docker`), `docker_state` (true) |
-| `ruff` | Python lint with the worktree's own ruff configuration (quiet without one): violations as warnings while typing, on save and on open, by default only on lines changed against HEAD, as pre-commit hooks often check; Info: configuration used, ruff run against the repository's pinned version, violations by rule, fixable, whether `ruff format` would change the file, ruff's notes on the configuration. Action: "Ruff: fix the selection" (safe fixes, only the changes on the selected lines, into the editor). Runs the worktree's own ruff (`.venv/bin/ruff`, `venv/bin/ruff`), else the configured fallback (the plugins venv's); `--no-cache`, `--fix` only on stdin for the action, never on a file | `binary` (fallback ruff), `scope` (`changed` or `file`), `venvs` (paths tried in the worktree) |
+| `ruff` | Python lint with the worktree's own ruff configuration (quiet without one): violations as warnings while typing, on save and on open, by default only on lines changed against HEAD, as pre-commit hooks often check; Info: configuration used, ruff run against the repository's pinned version, violations by rule, fixable, whether `ruff format` would change the file, ruff's notes on the configuration. Action: "Ruff: fix the selection" (safe fixes, only the changes on the selected lines, into the editor). Runs the worktree's own ruff (`.venv/bin/ruff`, `venv/bin/ruff`), else the plugins environment's (`plugins/.venv/bin/ruff`) or the configured fallback; `--no-cache`, `--fix` only on stdin for the action, never on a file | `binary` (fallback ruff), `scope` (`changed` or `file`), `venvs` (paths tried in the worktree) |
 | `dependencies` | Info: requirements files (`requirements*.txt`, `constraints*.txt`, `.in`; `-r`/`-c` followed) and `pyproject.toml` (project, optional, dependency groups, poetry): each package's latest version and age, and for exact pins the known vulnerabilities (merged by CVE, with the fixing versions). Asks PyPI's public JSON API only (vulnerabilities from the PyPA advisory database), names and versions only, in parallel, cached; only when the Info view opens | `skip` (names never asked), `cache_hours` (6), `workers` (8) |
 | `makefile` | Info: Makefiles (`Makefile`, `makefile`, `GNUmakefile`, `*.mk`) read as text, make never run: each target with its description (`## text`, or the comments above it up to a usage example), prerequisites, recipe size, phony or not; the default goal, variable names, includes | none |
 | `ssh_keys` | Info: SSH public keys (`.pub`), OpenSSH private keys (fingerprinted from their public half; passphrase-protected or not, read from the header; nothing private shown), SSH certificates (`ssh-keygen -L`: key ID, serial, validity and days left, principals, CA, options), `authorized_keys`/`known_hosts` (every key), PGP keys (`gpg --show-keys` in a throwaway home: keys, user IDs, dates, expiry, fingerprints; the user's keyring untouched) | none |

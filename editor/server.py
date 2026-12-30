@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import mimetypes
+import queue
 import subprocess
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from editor import api, mcp
 from editor.db import Store
+from editor.bus import Bus
 from editor.files import NotText, VersionConflict
 from editor.git import GitError
 from editor.paths import PathRefused, resolve_in
@@ -54,16 +56,21 @@ JSON_ROUTES = {
     ('PUT', '/api/stage-all'): api.put_stage_all,
     ('PUT', '/api/revert'): api.put_revert,
     ('PUT', '/api/stash'): api.put_stash,
+    ('PUT', '/api/git-rm'): api.put_git_rm,
+    ('PUT', '/api/git-ignore'): api.put_git_ignore,
+    ('PUT', '/api/git-mv'): api.put_git_mv,
     ('GET', '/api/worktree'): api.get_worktree,
     ('PUT', '/api/new-folder'): api.put_new_folder,
     ('PUT', '/api/note-delete'): api.put_note_delete,
     ('PUT', '/api/delete'): api.put_delete,
     ('GET', '/api/notes'): api.get_notes,
+    ('GET', '/api/note'): api.get_note,
     ('GET', '/api/commands'): api.get_commands,
     ('GET', '/api/problems'): api.get_problems,
     ('GET', '/api/plugins'): api.get_plugins,
     ('GET', '/api/doc'): api.get_doc,
     ('GET', '/api/appearance'): api.get_appearance,
+    ('GET', '/api/agent-settings'): api.get_agent_settings,
     ('GET', '/api/shortcuts'): api.get_shortcuts,
     ('GET', '/api/term/output'): api.get_term_output,
     ('GET', '/api/terms'): api.get_terms,
@@ -82,10 +89,14 @@ BODY_ROUTES = {
     ('PUT', '/api/changed'): api.put_changed,
     ('PUT', '/api/action'): api.put_action,
     ('PUT', '/api/appearance'): api.put_appearance,
+    ('PUT', '/api/agent-settings'): api.put_agent_settings,
     ('PUT', '/api/shortcut'): api.put_shortcut,
     ('PUT', '/api/worktree-shortcut'): api.put_worktree_shortcut,
     ('PUT', '/api/term'): api.put_term,
+    ('PUT', '/api/note-term'): api.put_note_term,
+    ('PUT', '/api/file-term'): api.put_file_term,
     ('PUT', '/api/term/input'): api.put_term_input,
+    ('PUT', '/api/term/paste'): api.put_term_paste,
     ('PUT', '/api/term/resize'): api.put_term_resize,
     ('PUT', '/api/term/kill'): api.put_term_kill,
     ('PUT', '/api/setup'): api.put_setup,
@@ -95,6 +106,12 @@ BODY_ROUTES = {
     ('PUT', '/api/view'): api.put_view,
     ('PUT', '/api/notes'): api.put_note,
     ('PUT', '/api/note'): api.put_note_edit,
+    ('PUT', '/api/note-state'): api.put_note_state,
+    ('PUT', '/api/note-step'): api.put_note_step,
+    ('PUT', '/api/note-vars'): api.put_note_vars,
+    ('POST', '/api/agent/run'): api.post_agent_run,
+    ('POST', '/api/agent/reset'): api.post_agent_reset,
+    ('PUT', '/api/agent/approve'): api.put_agent_approve,
 }
 ERROR_STATUS = {
     PathRefused: HTTPStatus.FORBIDDEN,
@@ -173,6 +190,9 @@ class Handler(BaseHTTPRequestHandler):
         return None
 
     def _route(self, method: str, path: str, params: dict) -> None:
+        if (method, path) == ('GET', '/api/stream'):
+            self._send_event_stream()  # one SSE stream per page: all terminal output and commands, pushed
+            return
         if (method, path) in JSON_ROUTES:
             self._send_json(JSON_ROUTES[method, path](self.context, params))
         elif (method, path) in BODY_ROUTES:
@@ -200,6 +220,35 @@ class Handler(BaseHTTPRequestHandler):
             self._send_static('index.html' if path == '/' else path.removeprefix('/static/'))
         else:
             self._send_error(HTTPStatus.NOT_FOUND, 'no such route')
+
+    def _send_event_stream(self) -> None:
+        """GET /api/stream: one server-sent events stream per page, holding this handler thread for as long as the
+        page is open (ThreadingHTTPServer). Every bus event is written as a `data:` frame the moment it is posted;
+        a `: ping` comment every STREAM_PING_SEC keeps the connection alive and notices a gone client on the next
+        write. The X-Editor header was already checked. Connection: close — the stream is the whole response."""
+        from editor.bus import STREAM_PING_SEC
+        bus = self.context.bus
+        sub_id, events = bus.subscribe()
+        try:
+            self.send_response(HTTPStatus.OK)
+            self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            while True:
+                try:
+                    event = events.get(timeout=STREAM_PING_SEC)
+                except queue.Empty:
+                    self.wfile.write(b': ping\n\n')
+                else:
+                    self.wfile.write(b'data: ' + json.dumps(event).encode() + b'\n\n')
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass  # the page went away (window closed, editor stopped): unsubscribe and end the stream
+        finally:
+            bus.unsubscribe(sub_id)
+            self.close_connection = True
 
     def _read_json_body(self) -> dict:
         length = int(self.headers.get('Content-Length', '0'))
@@ -240,7 +289,10 @@ def serve(settings: Settings) -> None:
     # First run (no settings.user.toml): nothing is searched until the page's setup chooses a folder.
     root = settings.root if configured() else None
     worktrees = Worktrees(root, settings.max_depth, settings.exclude, settings.directories)
-    session = Session(store=Store())
+    store = Store()
+    store.clear_note_terms()  # PTYs died with the last process; their ids get reused, so the mappings are stale
+    bus = Bus()  # the page's one SSE stream (GET /api/stream) carries terminal output and commands
+    session = Session(store=store, bus=bus)
 
     def on_change(file):
         # The UI learns it on its command channel and fetches what changed.
@@ -264,8 +316,23 @@ def serve(settings: Settings) -> None:
         settings.plugins, settings.plugin_settings, settings.hook_timeout_sec, on_change,
         on_handled=on_handled, on_worktree_change=on_worktree_change, on_notify=on_notify,
     )
-    terms = Terminals()
-    Handler.context = api.Context(settings=settings, worktrees=worktrees, session=session, mcp_token=mcp_token(), plugins=plugins, terms=terms)
+    terms = Terminals(bus=bus)
+
+    # A removed note takes its terminal with it (a runbook's own PTY, mapped in note_terms — and found by its
+    # label when that mapping is gone, e.g. cleared at a restart while the PTY lived on).
+    def kill_note_terms(term_ids, note_ids=()):
+        for term_id in term_ids:
+            if terms.alive(term_id):
+                terms.close(term_id)
+        for note_id in note_ids:
+            terms.close_by_label(f'note {note_id}')
+
+    session.on_notes_removed = kill_note_terms
+    Handler.context = api.Context(settings=settings, worktrees=worktrees, session=session, mcp_token=mcp_token(), plugins=plugins, terms=terms, bus=bus)
+    # A terminal command finished (OSC 133 D): with a pasted runbook step linked, store its output as the step's
+    # result and tell the page.
+    terms.on_command = lambda term_id, exit_code, text, command, seconds, pending: api.term_command_done(
+        Handler.context, term_id, exit_code, text, command, seconds, pending)
     server = ThreadingHTTPServer((HOST, settings.port), Handler)
     logger.info('editor on http://%s:%s, root %s, %d worktrees', HOST, settings.port, worktrees.root or '(first run: none yet)', len(worktrees.names))
     try:

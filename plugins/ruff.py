@@ -2,7 +2,8 @@
 
 Quiet unless a ruff.toml, .ruff.toml or a pyproject.toml with [tool.ruff] sits between the file and the worktree's
 top. The ruff run is the worktree's own when it has one (the venvs setting: .venv/bin/ruff, venv/bin/ruff), so the
-version the project pins applies; else the configured fallback (the plugins' venv's: make plugins-venv).
+version the project pins applies; else the plugins' environment's ruff (plugins/.venv/bin/ruff, made by
+`uv sync --project plugins`) or the configured fallback.
 It runs `ruff check` and `ruff format` on the text through stdin, from the worktree's top, so the repository's
 configuration and exclusions apply: --no-cache (no .ruff_cache is written), never --fix, nothing written.
 
@@ -13,7 +14,7 @@ version the repository pins, violations by rule (whole file and changed lines), 
 would change the file, and ruff's own notes on the configuration.
 The selection menu offers "Ruff: fix the selection": ruff's safe fixes on the unsaved text, of which only the
 changes touching the selected lines are applied, into the editor (unsaved, undoable); nothing is written.
-Settings: binary (the fallback ruff, e.g. the plugins' venv's bin/ruff), scope ("changed" or "file"), venvs (paths
+Settings: binary (the fallback ruff, e.g. plugins/.venv/bin/ruff), scope ("changed" or "file"), venvs (paths
 inside the worktree tried first, default [".venv/bin/ruff", "venv/bin/ruff"]).
 """
 
@@ -23,7 +24,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from editor.plugin_api import Problem, Section, Verdict
+from editor.plugin_api import PLUGINS_DIR, Problem, Section, Verdict
 
 LANGUAGES = {'python'}
 CONFIGS = ('ruff.toml', '.ruff.toml', 'pyproject.toml')
@@ -62,8 +63,12 @@ def _ruff(file, api):
         if local.is_file():
             return str(local), 'the worktree venv'
     configured = api.settings.get('binary')
-    found = api.which(str(Path(configured).expanduser())) if configured else None
-    return (found, 'the plugins venv') if found else (None, None)
+    if configured:
+        found = api.which(str(Path(configured).expanduser()))
+        if found:
+            return found, 'the configured binary'
+    fallback = PLUGINS_DIR / '.venv' / 'bin' / 'ruff'
+    return (str(fallback), 'the plugins environment') if fallback.is_file() else (None, None)
 
 
 def _run(api, file, ruff, *args, text):
@@ -132,7 +137,7 @@ def file_info(file, api):
     ruff, source = _ruff(file, api)
     rows = [('Configuration', str(config.relative_to(_top(file))))]
     if not ruff:
-        return Section('Ruff', rows + [('Ruff', 'none: no venv/bin/ruff in the worktree and no binary set (make plugins-venv)')])
+        return Section('Ruff', rows + [('Ruff', 'none: no venv/bin/ruff in the worktree and no binary set (uv sync --project plugins makes plugins/.venv)')])
     version = api.run([ruff, '--version'], timeout=10).stdout.strip().split()[-1]
     pinned = _pinned(_top(file))
     rows.append(('Ruff', f'{version} from {source}' + (f'; the repository pins {pinned}' if pinned else '') + (' (differs)' if pinned and pinned != version else '')))

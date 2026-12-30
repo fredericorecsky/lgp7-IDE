@@ -1,0 +1,32 @@
+# The editor's bash hooks, sourced via --rcfile. The user's own config first, then the marks that let the editor
+# capture a command's output: OSC 133 (A prompt start, C command start, D command finished with its exit code) and
+# OSC 7771 E (the exact command line, "ran as"). Every mark carries this terminal's nonce as its last field; the
+# editor strips marks without it. The nonce is read from the environment once and unset, so it does not leak into
+# every command's environment.
+[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+
+_lgp7_nonce="${LGP7_TERM_NONCE:-}"
+unset LGP7_TERM_NONCE
+
+if [ -n "$_lgp7_nonce" ]; then
+  _lgp7_prompt() {
+    local exit="$?"
+    printf '\033]133;D;%s;%s\033\\' "$exit" "$_lgp7_nonce"
+    printf '\033]133;A;%s\033\\' "$_lgp7_nonce"
+    _lgp7_armed=1
+  }
+  # Prepended, so $? is still the last command's exit status when our hook runs.
+  PROMPT_COMMAND="_lgp7_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+  _lgp7_debug() {
+    # DEBUG fires before every simple command; the armed flag keeps one C/E pair per command line, with the whole
+    # line (already in history) as "ran as" — $BASH_COMMAND alone would be just the first simple command.
+    if [ "$_lgp7_armed" = 1 ]; then
+      _lgp7_armed=0
+      local line
+      line=$(fc -ln -1 2>/dev/null | sed 's/^[[:space:]]*//')
+      printf '\033]133;C;%s\033\\' "$_lgp7_nonce"
+      printf '\033]7771;lgp7;E;%s;%s\033\\' "${line:-$BASH_COMMAND}" "$_lgp7_nonce"
+    fi
+  }
+  trap '_lgp7_debug' DEBUG
+fi

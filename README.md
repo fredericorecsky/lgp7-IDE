@@ -9,14 +9,14 @@ It is made for a calm pace: write, review and version here; run, test and debug 
 prefer. It has no run button or debugger on purpose. Plugins extend the reading side, as viewers and follow-ups
 to those other steps. Why, and how the interface follows from it: [DESIGN.md](DESIGN.md).
 
-Python standard library behind the page, vanilla JavaScript in it, no build step. Version 0.9.0.
+Python standard library behind the page, vanilla JavaScript in it, no build step. Version 0.11.0.
 
 ## Versioning
 
 Semantic Versioning (https://semver.org), in one place: `__version__` in
 [editor/__init__.py](editor/__init__.py) — `MAJOR.MINOR.PATCH`. MAJOR for a breaking change
 (a settings key removed, the API or UI contract changed), MINOR for new features, backwards
-compatible (0.8 → 0.9.0), PATCH for fixes only. The Makefile reads that line for `make dist`
+compatible (0.8 → 0.9.0), PATCH for fixes only. `python -m editor.dist` reads that line for the sharing
 tarballs (`lgp7-ide-<version>.tar.gz`), the MCP endpoint reports it as its server version, and
 releases are git tags `v<version>` on the public branch. Bump the one line; never edit the
 copies.
@@ -35,7 +35,7 @@ copies.
   actions in the selection menu; sections in the Info view. See [docs/plugins.md](docs/plugins.md).
 - **LLM notes and MCP**: select text, leave a note for an LLM; any MCP client reads the notes, the open tabs, the
   selection, unsaved text, diffs and plugin findings. It cannot write.
-- **Appearance**: a skin for the page (Ludicrous Good Phone 7 by default, or plain), editor colour themes per
+- **Appearance**: the page is the LGP7 design (vendored, always on); editor colour themes per
   light/dark mode, code and panel fonts, which side previews show on (left or right), configurable shortcuts.
 
 The help, in the app (Worktree → Help) and in [docs/help.md](docs/help.md), covers every behaviour.
@@ -45,7 +45,7 @@ The help, in the app (Worktree → Help) and in [docs/help.md](docs/help.md), co
 - Listens on 127.0.0.1 only; every request is checked for host, origin and fetch site; API calls need a custom
   header, so other sites cannot drive it.
 - The page loads nothing from the internet: CodeMirror, Mermaid, themes and fonts are vendored and checked
-  against recorded SHA-256 sums (`make vendor-check`). Content Security Policy forbids anything else.
+  against recorded SHA-256 sums (`python -m editor.vendor --check`). Content Security Policy forbids anything else.
 - Paths are confined to the worktree; `.git` is never served or written.
 - The Markdown preview runs in a sandboxed frame with no origin and only its own nonce'd scripts.
 - MCP needs a bearer token (`.mcp-token`, made on the first start, readable by its owner only) and refuses
@@ -58,21 +58,25 @@ The help, in the app (Worktree → Help) and in [docs/help.md](docs/help.md), co
 - Python 3.11 or newer, and [uv](https://docs.astral.sh/uv/)
 - git
 - macOS or Linux. Windows is untested; under WSL it should work as on Linux.
-- Optional, per plugin: `ruff`, `pglast` and `yamllint` (installed by `make plugins-venv`), `terraform`,
+- Optional, per plugin: `ruff`, `pglast` and `yamllint` (installed by `uv sync --project plugins` into
+  `plugins/.venv`), `terraform`,
   `docker`, `openssl`, `ssh-keygen`, `gpg`, `pdfinfo`, `gh`. The plugins enabled by default need none of them to
   start: a missing program is reported in the Info view.
 
 ## Run
 
 ```
-make venv                 # the editor's venv (.venv), its one dependency installed hash-checked
-make run                  # starts it in the background and opens it in the browser; make status, make stop, make logs
-make serve                # starts it without any browser window — remote use: open the printed URL from another machine
-make plugins-venv         # optional: the plugins' packages in .venv-plugins, hash-checked
+./lgp7 start              # first run: uv creates .venv from uv.lock (hashes checked), then the window opens
+./lgp7 status             # running or not (and whether the code on disk changed since: ./lgp7 restart)
+./lgp7 stop               # stop it (and its terminals)
+./lgp7 logs [-f]          # the log
+./lgp7 start --no-open    # no browser window — remote use: open the printed URL from another machine
 ```
 
-`make serve` (or `NO_BROWSER=1 make run`) only starts it (http://127.0.0.1:8765 by default). Step by step, with your own settings:
-[QUICKSTART.md](QUICKSTART.md). Testing a downloaded tarball instead: [TESTING.md](TESTING.md).
+`./lgp7` with no command runs the server in the foreground. `./lgp7 toggle` (one command to bind to a key or
+launcher) stops a running editor — restarting it when the code on disk changed — else starts and opens it.
+Step by step, with your own settings: [QUICKSTART.md](QUICKSTART.md). Testing a downloaded tarball instead:
+[TESTING.md](TESTING.md).
 
 ## Settings
 
@@ -81,8 +85,8 @@ make plugins-venv         # optional: the plugins' packages in .venv-plugins, ha
 - `settings.user.toml` (git-ignored): local values, overriding `settings.toml` key by key. The first run writes
   it: without it, the page asks for the folder holding the git checkouts (`roots`; the first is used) and
   nothing is searched before. The Appearance dialog writes there too. Every shipped plugin is listed in
-  `settings.toml`; most are enabled by default. Turning on the ones that need setting up, with the plugins' venv
-  from `make plugins-venv` (an `enabled` list here replaces the default one):
+  `settings.toml`; most are enabled by default. Turning on the ones that need setting up, with the plugins'
+  environment from `uv sync --project plugins` (an `enabled` list here replaces the default one):
 
   ```toml
   roots = ["~/projects"]
@@ -95,17 +99,14 @@ make plugins-venv         # optional: the plugins' packages in .venv-plugins, ha
   ]
 
   [plugins.ruff]
-  binary = ".venv-plugins/bin/ruff"
+  binary = "plugins/.venv/bin/ruff"  # optional: default when plugins/.venv exists
 
   [plugins.yaml_lint]
-  python = ".venv-plugins/bin/python"
+  python = "plugins/.venv/bin/python"   # optional: default when plugins/.venv exists
 
   [plugins.sql]
-  python = ".venv-plugins/bin/python"
+  python = "plugins/.venv/bin/python"   # optional: default when plugins/.venv exists
   ```
-
-- `local.mk` (git-ignored): Makefile variables for this machine, such as `VENV` and `PLUGINS_VENV` (where the
-  venvs live) and `LOCK_EXEMPT`.
 
 Server settings take effect on restart; appearance and shortcuts apply at once or on reload.
 
@@ -128,7 +129,7 @@ Point any MCP client at `http://127.0.0.1:8765/mcp`, HTTP transport, with the he
 
 How it works beside an LLM harness, and every tool: [docs/mcp.md](docs/mcp.md). The tools: `editor_view`, `unsaved_changes`, `list_notes`, `clear_notes`, `list_worktrees`, `list_folder`,
 `git_status`, `read_file`, `file_diff`, `plugin_problems`, `plugin_status`, `worktree_info`, `open_tab`,
-`close_tab`.
+`close_tab`, `refresh`.
 
 ## Plugins
 
@@ -150,18 +151,20 @@ How it works beside an LLM harness, and every tool: [docs/mcp.md](docs/mcp.md). 
 | `github` | the pull request of the branch | gh |
 | `images`, `pdf`, `archives`, `numpy_files`, `parquet`, `csv_files`, `web`, `makefile` | Info view summaries | pdfinfo (optional, for `pdf`) |
 
-Writing a plugin: [docs/plugins.md](docs/plugins.md).
+Writing a plugin: [docs/plugins.md](docs/plugins.md). Your own plugins go in `plugins_user/` (git-ignored, like
+`settings.user.toml`): drop `<name>.py` there and add `"<name>"` to `enabled` in `settings.user.toml` — or just
+toggle it in the Plugins page — and it loads, shadowing a shipped plugin of the same name.
 
 ## Development
 
 ```
-make check-requirements   # what the editor and each plugin need, and what this machine has
-make test                 # the tests (plugin tests needing the plugins venv skip without it)
-make lock                 # re-pin the editor's dependency with hashes (requirements.in -> requirements.txt)
-make plugins-lock         # the same for the plugins' packages
-make vendor               # download CodeMirror, Mermaid and the fonts again; make vendor-check verifies them
-make dist                 # tar the editor for sharing: lgp7-ide-0.9.0.tar.gz, no local or secret files inside
-make help                 # every target
+./lgp7 check              # what the editor and each plugin need, and what this machine has (changes nothing)
+python -m unittest discover -s tests -t .    # the tests (plugin tests skip without plugins/.venv)
+uv lock                   # re-pin the editor's dependency (pyproject.toml -> uv.lock; releases 2+ weeks old)
+cd plugins && uv lock     # the same for the plugins' packages
+python -m editor.vendor   # download CodeMirror, Mermaid, the fonts and the LGP7 design again
+python -m editor.vendor --check   # verify them against SHA256SUMS
+python -m editor.dist     # tar the editor for sharing: lgp7-ide-<version>.tar.gz, no local or secret files inside
 ```
 
 Layers, rules and the UI's conventions: [GUIDELINES.md](GUIDELINES.md). The interface, its flows and its look:

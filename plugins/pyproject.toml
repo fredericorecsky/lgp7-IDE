@@ -1,0 +1,15 @@
+[project]
+name = "lgp7-ide-plugins"
+version = "0"
+description = "The LGP7 IDE plugins' helper packages: installed only in plugins/.venv, never in the editor's process"
+requires-python = ">=3.11"
+dependencies = [
+  "pglast==8.9",        # sql: PostgreSQL's own parser (libpg_query)
+  "ruff==0.17.7",       # ruff: used when a worktree has no ruff of its own (see plugins/ruff.py)
+  "yamllint==1.38.0",   # yaml_lint (with PyYAML; also used by user helpers)
+]
+
+[tool.uv]
+package = false
+# The "no release younger than two weeks" rule, as a relative span: uv accepts "2 weeks", so the date never moves.
+exclude-newer = "2 weeks"

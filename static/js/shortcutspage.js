@@ -1,11 +1,35 @@
-// Worktree → Shortcuts: the [shortcuts] and [worktree_shortcuts] tables of settings.user.toml as rows, like the
-// Appearance page's. Every change is written at once and the keys follow at once (reloadShortcuts); an empty field
-// removes the shortcut. A refused change (not a valid combination, unknown action) says why in a notification.
+// Worktree → Settings → shortcuts: the [shortcuts] and [worktree_shortcuts] tables of settings.user.toml as rows,
+// like the appearance section's. Every change is written at once and the keys follow at once (reloadShortcuts); an
+// empty field removes the shortcut. A refused change (not a valid combination, unknown action) says why in a
+// notification.
 
-import { element, clear } from './dom.js';
+import { element, clear } from '/static/vendor/lgp7/js/index.js';
 import { getShortcuts, listWorktrees, putShortcut, putWorktreeShortcut } from './api.js';
-import { toast } from './components/toast.js';
+import { toast } from '/static/vendor/lgp7/js/index.js';
 import { pressed, reloadShortcuts } from './shortcuts.js';
+
+// Canonical spelling of a combination (modifiers in Ctrl,Alt,Shift,Meta order, letter keys uppercased) — the
+// same form the server's CHROME_RESERVED table is keyed by.
+const MOD_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta'];
+function normalizeCombo(value) {
+  const parts = value.split('+').map((s) => s.trim()).filter(Boolean);
+  if (!parts.length) return '';
+  const key = parts.pop();
+  return [...MOD_ORDER.filter((m) => parts.includes(m)), /^[a-z]$/.test(key) ? key.toUpperCase() : key].join('+');
+}
+
+// A warning under a combination field when chrome keeps that combination for itself (the page may never see
+// the key). reserved: the server's CHROME_RESERVED {combination: reason}.
+function attachChromeWarn(input, reserved) {
+  const warn = element('p', { class: 'shortcut-warn muted' });
+  const show = () => {
+    const why = reserved[normalizeCombo(input.value.trim())];
+    warn.textContent = why ? `this may be used by chrome too — ${why}` : '';
+  };
+  input.addEventListener('input', show);
+  show();
+  return warn;
+}
 
 // A combination field also captures the keys: hold a modifier (or press F1-F12) and the pressed combination is
 // written in, so the odd spellings never have to be typed. Plain typing still works.
@@ -62,11 +86,10 @@ async function worktreePicker(value, ariaLabel, save) {
   return select;
 }
 
-export function shortcutsView() {
+export function shortcutsSection() {
   const actionsBox = element('div', { class: 'shortcut-rows' });
   const worktreesBox = element('div', { class: 'shortcut-rows' });
-  const page = element('div', { class: 'pane page shortcuts-page' },
-    element('h2', { class: 'label', text: 'Shortcuts' }),
+  const content = element('div', { class: 'settings-section shortcuts-section' },
     element('p', { class: 'shortcut-hint muted', text: 'Saved in settings.user.toml as they change, and the keys follow at once. An empty field removes the shortcut.' }),
     element('h3', { class: 'label shortcut-sub', text: 'actions' }),
     actionsBox,
@@ -87,17 +110,21 @@ export function shortcutsView() {
       toast('shortcuts', error.message);
       return;
     }
-    const { shortcuts, actions, worktree_shortcuts: worktreeShortcuts } = answer;
+    const { shortcuts, actions, worktree_shortcuts: worktreeShortcuts, chrome_reserved: reserved = {} } = answer;
     clear(actionsBox);
     for (const [action, description] of Object.entries(actions)) {
-      actionsBox.append(element('label', { class: 'appearance-row shortcut-row', title: description },
-        element('span', { text: action }),
-        field(shortcuts[action], 'none', 'shortcut-combination', (next) => commit(() => putShortcut(action, next)))));
+      const input = field(shortcuts[action], 'none', 'shortcut-combination', (next) => commit(() => putShortcut(action, next)));
+      actionsBox.append(element('div', { class: 'shortcut-row-wrap' },
+        element('label', { class: 'appearance-row shortcut-row', title: description },
+          element('span', { text: action }), input),
+        element('p', { class: 'shortcut-desc muted', text: description }),
+        attachChromeWarn(input, reserved)));
     }
     clear(worktreesBox);
     for (const [combination, name] of Object.entries(worktreeShortcuts)) {
       const combo = element('input', { type: 'text', class: 'shortcut-field shortcut-combination', value: combination, spellcheck: 'false', 'aria-label': 'combination' });
       captureKeys(combo);
+      const comboWarn = attachChromeWarn(combo, reserved);
       const picker = await worktreePicker(name, 'worktree', async (nextName) => {
         await commit(() => putWorktreeShortcut(combination, nextName, combination));
       });
@@ -114,10 +141,12 @@ export function shortcutsView() {
       };
       combo.addEventListener('change', commitCombo);
       remove.addEventListener('click', () => commit(() => putWorktreeShortcut('', '', combination)).catch((error) => toast('shortcuts', error.message)));
-      worktreesBox.append(element('div', { class: 'appearance-row shortcut-row shortcut-pair' }, combo, picker, remove));
+      worktreesBox.append(element('div', { class: 'shortcut-row-wrap' },
+        element('div', { class: 'appearance-row shortcut-row shortcut-pair' }, combo, picker, remove), comboWarn));
     }
     const addCombo = element('input', { type: 'text', class: 'shortcut-field shortcut-combination', placeholder: 'press keys…', spellcheck: 'false', 'aria-label': 'new combination' });
     captureKeys(addCombo);
+    const addWarn = attachChromeWarn(addCombo, reserved);
     const addPicker = await worktreePicker('', 'new worktree', async () => {});
     const add = element('button', { type: 'button', class: 'small', text: 'add' });
     add.addEventListener('click', () => {
@@ -126,9 +155,10 @@ export function shortcutsView() {
       if (!combination || !name) return;
       commit(() => putWorktreeShortcut(combination, name, '')).catch((error) => toast('shortcuts', error.message));
     });
-    worktreesBox.append(element('div', { class: 'appearance-row shortcut-row shortcut-pair shortcut-add' }, addCombo, addPicker, add));
+    worktreesBox.append(element('div', { class: 'shortcut-row-wrap' },
+      element('div', { class: 'appearance-row shortcut-row shortcut-pair shortcut-add' }, addCombo, addPicker, add), addWarn));
   }
 
   show();
-  return { element: element('div', { class: 'view' }, page), isDirty: () => false, save: async () => true, onShow: show };
+  return { element: content, refresh: show };
 }

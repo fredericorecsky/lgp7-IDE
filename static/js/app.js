@@ -2,31 +2,35 @@
 // with other clients (the MCP client) and carrying out the tab commands they send.
 
 import { createActions } from './actions.js';
-import { addonRows, toggleWrap } from './addons.js';
+import { toggleWrap } from './addons.js';
 import * as api from './api.js';
-import { appearanceRows, filesNoticeOn, loadAppearance, setFilesNotice } from './appearance.js';
-import { behavioursRows } from './behaviours.js';
+import { filesNoticeOn, loadAppearance, setFilesNotice } from './appearance.js';
+import { attachCodeblockCopy, copyText } from '/static/vendor/lgp7/js/index.js';
 import { createCommitBox } from './commit.js';
-import { ask, openModal } from './components/modal.js';
-import { element } from './dom.js';
-import { attachMenu, closeMenu, closePage, openMenuAt, setPagePanel } from './components/menu.js';
-import { toast } from './components/toast.js';
+import { ask, openModal } from '/static/vendor/lgp7/js/index.js';
+import { element } from '/static/vendor/lgp7/js/index.js';
+import { attachMenu, closeMenu, closePage, openSheet, openMenuAt } from '/static/vendor/lgp7/js/index.js';
+import { toast } from '/static/vendor/lgp7/js/index.js';
 import { createNotes, registerNoteEditor, registerNoteOpener } from './note.js';
-import { createViewPublisher, listenForCommands } from './share.js';
+import { createViewPublisher, listenForCommands, startEvents } from './share.js';
 import { askNewRoot, ensureSetup } from './setup.js';
-import { bindShortcuts } from './shortcuts.js';
-import { createTabs } from './tabs.js';
-import { createTree } from './tree.js';
+import { aiView } from './aiview.js';
+import { bindShortcuts, reloadShortcuts } from './shortcuts.js';
+import { createTabs } from '/static/vendor/lgp7/js/index.js';
+import { createTree } from '/static/vendor/lgp7/js/index.js';
 import { renderWorktreeInfo } from './worktreeinfo.js';
 import * as store from './store.js';
-import { blameView, dataFileView, diffAndEditorView, diffView, editorView, helpView, infoView, newFileView, notesView, noticeView, pageView, pluginsView, renderedView, svgView, withInfo } from './views.js';
-import { shortcutsView } from './shortcutspage.js';
+import { isMarkdown } from './modes.js';
+import { isRunbookMarkdown } from './runbook.js';
+import { blameView, dataFileView, diffAndEditorView, diffView, editorView, helpView, infoView, newFileView, notesView, noticeView, pluginsView, renderedView, runbookFileView, settingsView, svgView, withInfo } from './views.js';
 import { termView } from './term.js';
 
 const picker = document.getElementById('worktree');
 const filesView = document.getElementById('files-view');
 const filesTitleLabel = document.getElementById('files-title-label');
 let worktree = null;
+// The default_worktree setting (as a picker name, from /api/worktrees' "default"), "" when unset/unknown.
+let defaultWorktree = '';
 let expanded = [];
 let changeCount = 0;
 let lastChanges = [];
@@ -45,6 +49,7 @@ const tabs = createTabs(document.getElementById('tabs'), document.getElementById
   onClosedByUser: () => refresh(),
 });
 const tree = createTree(document.getElementById('tree'), {
+  loadFolder: (wt, path) => api.listFolder(wt, path),
   onOpenFile: (path) => openTab('file', path),
   onOpenDiff: (path) => openTab('diff', path),
   onFoldersChanged: (folders) => {
@@ -122,60 +127,69 @@ const actions = createActions({
 function remember() {
   if (!worktree || switching) return;
   publisher.schedule();
-  // New files are not on disk yet: nothing to reopen.
-  const open = tabs.openIds().filter((id) => !id.startsWith('new:'));
+  // Switching to the terminal: git may have run in it while it was not on screen.
+  if (tabs.activeId()?.startsWith('term:')) scheduleCatchUp();
+  // New files are not on disk yet and pinned tabs belong to the pin, not to the worktree's state: neither reopens.
+  const open = tabs.openIds().filter((id) => !id.startsWith('new:') && !tabs.get(id)?.pinned);
   const active = open.includes(tabs.activeId()) ? tabs.activeId() : null;
   store.rememberWorktreeState(worktree, { expanded, tabs: open, active });
 }
 
 async function buildView(kind, path, tab) {
-  if (kind === 'new') return newFileView(worktree, expanded[expanded.length - 1] ?? '', (dirty) => tab.markDirty(dirty));
+  const wt = worktree;  // captured: a pinned tab keeps its own worktree after a switch
+  if (kind === 'new') return newFileView(wt, expanded[expanded.length - 1] ?? '', (dirty) => tab.markDirty(dirty));
   if (kind === 'help') return helpView();
   if (kind === 'plugins') return pluginsView(loadPlugins, togglePlugin);
-  if (kind === 'appearance') return pageView('Appearance', await appearanceRows());
-  if (kind === 'behaviours') return pageView('Behaviours', await behavioursRows());
-  if (kind === 'codeeditor') return pageView('Code editor', addonRows());
-  if (kind === 'shortcuts') return shortcutsView();
-  if (kind === 'notes') return notesView(() => api.listNotes(worktree), () => notes.add({ onWorktree: true }), (note) => notes.edit(note));
+  if (kind === 'settings') return settingsView();
+  if (kind === 'notes') return notesView(() => api.listNotes(worktree), () => notes.add({ onWorktree: true }), (note) => notes.edit(note), worktree);
+  if (kind === 'ai') return aiView(worktree);
   if (kind === 'term') return termView(path);
   if (kind === 'diff') {
     return diffAndEditorView(
       path,
-      async () => diffView((await api.fileDiff(worktree, path)).rows, path),
-      async () => fileView(path, tab),
-      async () => blameView((await api.fileBlame(worktree, path)).lines, path),
-      () => loadFileInfo(path),
+      async () => diffView(await api.fileDiff(wt, path), path),
+      async () => fileView(path, tab, wt),
+      async () => blameView(await api.fileBlame(wt, path), path),
+      () => loadFileInfo(wt, path),
     );
   }
   // A view that cycles through its own views (svg, a tabled binary) already has an info view in the cycle.
-  const inner = await fileView(path, tab);
-  return inner.ownInfo ? inner : withInfo(inner, () => loadFileInfo(path));
+  const inner = await fileView(path, tab, wt);
+  return inner.ownInfo ? inner : withInfo(inner, () => loadFileInfo(wt, path));
 }
 
 // The file's information with every note on it — with or without lines, left here or over MCP — at the end of
 // the left column.
-async function loadFileInfo(path) {
-  const [info, { notes: fileNotes }] = await Promise.all([api.fileInformation(worktree, path), api.listNotes(worktree)]);
-  return infoView(info, fileNotes.filter((note) => note.path === path));
+async function loadFileInfo(wt, path) {
+  const [info, { notes: fileNotes }] = await Promise.all([api.fileInformation(wt, path), api.listNotes(wt)]);
+  // The info view's git buttons act on this file (git ops when tracked, disk ops when not), then the tree follows.
+  return infoView(info, fileNotes.filter((note) => note.path === path), { worktree: wt, path, tracked: info.tracked, onGit: () => scheduleCatchUp() });
 }
 
-async function fileView(path, tab) {
-  const file = await api.readFile(worktree, path);
+async function fileView(path, tab, wt = worktree) {  // wt: a pinned tab keeps its own worktree after a switch
+  const file = await api.readFile(wt, path);
   if (file.kind === 'text') {
+    // A Markdown file with the runbook frontmatter opens as a runnable screen, not the plain editor.
+    if (isMarkdown(path) && isRunbookMarkdown(file.text)) {
+      return runbookFileView(wt, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on));
+    }
     // An svg is text that also renders: preview first, then info, then the source (the editor, kept with changes).
     if (path.toLowerCase().endsWith('.svg')) {
       return svgView(
         path,
-        () => renderedView(worktree, path, 'image/svg+xml'),
-        async () => infoView(await api.fileInformation(worktree, path)),
-        () => editorView(worktree, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on)),
+        () => renderedView(wt, path, 'image/svg+xml'),
+        async () => {
+          const info = await api.fileInformation(wt, path);
+          return infoView(info, [], { worktree: wt, path, tracked: info.tracked, onGit: () => scheduleCatchUp() });
+        },
+        () => editorView(wt, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on)),
       );
     }
-    return editorView(worktree, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on));
+    return editorView(wt, path, file, (dirty) => tab.markDirty(dirty), () => publisher.schedule(), (name, on) => tab.mark(name, on));
   }
-  if (file.kind === 'raw') return renderedView(worktree, path, file.type);
+  if (file.kind === 'raw') return renderedView(wt, path, file.type);
   // A binary file a plugin tables (parquet): info, then the first rows as a table.
-  if (file.table) return dataFileView(worktree, path);
+  if (file.table) return dataFileView(wt, path);
   return noticeView(`${path} is not shown here: ${file.reason}.`);
 }
 
@@ -192,22 +206,33 @@ function nextToReview(changes, path) {
 
 // Change mode's Alt+A: stage the active tab's file, close it, and open the next file left to review (a diff, or
 // the file when it is new), so changes can be gone through one by one. Unsaved edits are saved first, so what is
-// staged is what is on screen; a refused save (a plugin found an error) stops here with the tab open.
+// staged is what is on screen; a refused save (a plugin found an error) stops here with the tab open. A new file
+// has no path until saved: saving asks where it goes, and it is staged there.
 async function stageAndClose() {
   const id = tabs.activeId();
   const tab = tabs.get(id);
-  if (tree.view() !== 'changed' || !tab?.path) return;
+  if (tree.view() !== 'changed' || !tab || (!tab.path && !tab.savedPath)) return;
   if (tab.isDirty() && !(await tab.save())) return;
+  const path = tab.path ?? tab.savedPath();
+  if (!path) return;
   try {
-    await api.stageFile(worktree, tab.path);
+    await api.stageFile(worktree, path);
   } catch (error) {
-    await ask(`Could not stage ${tab.path}: ${error.message}`, [{ label: 'OK', value: 'ok' }]);
+    await ask(`Could not stage ${path}: ${error.message}`, [{ label: 'OK', value: 'ok' }]);
     return;
   }
   await tabs.close(id, { askFirst: false });
   await refresh();
-  const next = nextToReview(lastChanges, tab.path);
-  if (!next) return;
+  const next = nextToReview(lastChanges, path);
+  if (!next) {
+    // Review done: when only terminal tabs are left, detach them (as Ctrl+` does — the shell keeps running);
+    // with no tabs open the action screen with the commit box shows.
+    const rest = tabs.all();
+    if (rest.length && rest.every((t) => t.id.startsWith('term:'))) {
+      for (const t of rest) await tabs.close(t.id, { askFirst: false });
+    }
+    return;
+  }
   const change = lastChanges.find((entry) => entry.path === next);
   await openTab(change.code === '??' || change.code[0] === 'A' ? 'file' : 'diff', next);
 }
@@ -311,22 +336,34 @@ async function offerOnCloseNew(path, tab) {
   return true;
 }
 
-const PAGE_TITLES = { help: 'Help', plugins: 'Plugins', appearance: 'Appearance', behaviours: 'Behaviours', codeeditor: 'Code editor', shortcuts: 'Shortcuts', notes: 'Notes' };
+const PAGE_TITLES = { help: 'Help', plugins: 'Plugins', settings: 'Settings', notes: 'Notes', ai: 'Agent CLI' };
 
 // A menu page (Plugins, Appearance, Code editor, Help) is not a tab: it opens as a page over the action screen,
 // on top of the menu that opened it; its back button, a click outside or Escape returns to that menu.
 async function showPage(kind) {
   const view = await buildView(kind, '', {});
-  const back = element('button', { type: 'button', class: 'app-page-back', 'aria-label': 'Back', title: 'Back to the menu', text: '←' });
-  const panel = element('div', { class: 'app-page', role: 'dialog', 'aria-label': PAGE_TITLES[kind] },
-    element('header', { class: 'app-page-header' }, back),
-    element('div', { class: 'app-page-content' }, view.element));
-  // stopPropagation: this click must close only the page, not also the menu underneath (the document handler).
-  back.addEventListener('click', (event) => { event.stopPropagation(); closePage(); });
-  document.querySelector('.main').append(panel);
-  setPagePanel(panel);
+  // The Agent CLI page is per worktree (its own agent session): say which one in the page's title.
+  const name = kind === 'ai' ? `Agent CLI · ${worktree}` : PAGE_TITLES[kind];
+  openSheet({ host: document.querySelector('.main'), name, content: view.element });
   view.onShow?.();
-  back.focus();
+}
+
+// A file, diff or terminal tab can be pinned (the pin button on its header): a pinned tab survives a worktree
+// switch — showWorktree closes only unpinned tabs. The × and the action-screen shortcut still close it.
+function addPinButton(tab, kind) {
+  if (!['file', 'diff', 'term'].includes(kind)) return;
+  const pin = element('button', { class: 'pin', type: 'button', 'aria-pressed': 'false',
+    title: 'Pin: keep this tab open across worktree switches', 'aria-label': `Pin ${tab.title}` });
+  pin.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-pin"/></svg>';
+  pin.addEventListener('click', (event) => {
+    event.stopPropagation();  // the header click would activate/cycle the tab
+    tab.pinned = !tab.pinned;
+    tab.header.classList.toggle('pinned', tab.pinned);
+    pin.setAttribute('aria-pressed', String(tab.pinned));
+    pin.title = tab.pinned ? 'Unpin: the tab closes again on a worktree switch' : 'Pin: keep this tab open across worktree switches';
+    remember();
+  });
+  tab.header.append(pin);
 }
 
 async function openTab(kind, path) {
@@ -347,6 +384,7 @@ async function openTab(kind, path) {
     Object.assign(tab, noticeView(`Could not open ${path}: ${error.message}`));
   }
   tabs.add(tab);
+  addPinButton(tab, kind);
 }
 
 async function refreshStatus() {
@@ -375,9 +413,16 @@ async function switchToWorktree(name) {
 
 async function showWorktree(name) {
   switching = true;
-  let closed;
+  let closed = true;
   try {
-    closed = await tabs.closeAll();
+    // Pinned tabs stay open across the switch; the rest are closed (a dirty one can refuse, aborting the switch).
+    for (const tab of tabs.all()) {
+      if (tab.pinned) continue;
+      if (!(await tabs.close(tab.id))) {
+        closed = false;
+        break;
+      }
+    }
   } finally {
     switching = false;
   }
@@ -406,15 +451,26 @@ async function refresh() {
 }
 
 // Files change behind the editor's back (another tool, git, an LLM): the tree's marks and the open tabs follow.
+// Shortcuts too: settings.toml / settings.user.toml are re-read by the server on every request, but this page
+// cached the combinations at load — refill them here, so editing the files needs no restart, just a focus.
 async function catchUp() {
   if (!worktree || reloading) return;
   reloading = true;
   try {
     await refresh();
+    await reloadShortcuts();
     for (const tab of tabs.all()) if (tab.reload) await tab.reload();
   } finally {
     reloading = false;
   }
+}
+
+// A catch-up asked for by an event or by another client (the MCP refresh tool), once a burst of them has settled.
+let catchUpTimer = null;
+function scheduleCatchUp() {
+  if (!worktree) return;
+  clearTimeout(catchUpTimer);
+  catchUpTimer = setTimeout(() => catchUp().catch(() => {}), 300);
 }
 
 function fillPicker(worktrees, selected) {
@@ -424,7 +480,8 @@ function fillPicker(worktrees, selected) {
 
 async function rescan() {
   const before = [...picker.options].map((option) => option.value);
-  const { worktrees } = await api.listWorktrees(true);
+  const { worktrees, default: rescannedDefault } = await api.listWorktrees(true);
+  if (rescannedDefault) defaultWorktree = rescannedDefault;
   fillPicker(worktrees, worktree);
   if (picker.value !== worktree) await showWorktree(picker.value);
   const added = worktrees.filter((name) => !before.includes(name));
@@ -442,12 +499,8 @@ async function showWorktreeInfo() {
     return;
   }
   try {
-    const [info, { notes: left }] = await Promise.all([api.worktreeInfo(worktree), api.listNotes(worktree)]);
-    renderWorktreeInfo(panel, { info, notes: left, changes: lastChanges, mode: tree.view() }, {
-      add: () => notes.add({ onWorktree: true }),
-      edit: (note) => notes.edit(note),
-      changed: () => showWorktreeInfo(),
-    });
+    const info = await api.worktreeInfo(worktree);
+    renderWorktreeInfo(panel, { info, changes: lastChanges, mode: tree.view() });
   } catch {
     panel.hidden = true;
   }
@@ -498,8 +551,10 @@ async function start() {
   // The look first, so the first run's question already wears it (defaults until settings.user.toml exists).
   await loadAppearance();
   await ensureSetup();
-  const { worktrees } = await api.listWorktrees();
-  fillPicker(worktrees, store.lastWorktree());
+  const { worktrees, default: worktreesDefault, version } = await api.listWorktrees();
+  defaultWorktree = worktreesDefault || '';
+  // No worktree pinned in the browser yet: fall back to the default_worktree setting, else the first.
+  fillPicker(worktrees, store.lastWorktree() || defaultWorktree);
   picker.addEventListener('change', () => showWorktree(picker.value));
   // A right-click on selected text (editor or diff) opens the selection's menu; elsewhere the browser's own.
   document.getElementById('views').addEventListener('contextmenu', async (event) => {
@@ -509,26 +564,27 @@ async function start() {
     openMenuAt(event.clientX, event.clientY, await actions.selectionMenu(tab));
   });
   await tree.setView(store.treeView());
+  // The vendored menu's contract: a page item's `page` is a content function (here a placeholder); the real page
+  // opens in `run`, async, and replaces it (showPage).
   attachMenu(worktreeTitle, () => [
     { label: 'Change the root', run: changeTheRoot,
       description: 'Choose another folder whose git checkouts become the worktrees. Kept in settings.user.toml.' },
     { label: 'Rescan the root for checkouts', run: rescan,
       description: 'Search the root folder again for git checkouts, so a clone or a worktree made since the start appears in the picker.' },
-    { label: worktreeTitle.classList.contains('alert') ? 'Plugins (not all working)' : 'Plugins', page: true, run: () => showPage('plugins'),
+    { label: worktreeTitle.classList.contains('alert') ? 'Plugins (not all working)' : 'Plugins', page: () => element('div', { class: 'page' }), run: () => showPage('plugins'),
       description: 'Every plugin, on or off, whether it works, what it does, and their log.' },
-    { label: 'Appearance', page: true, run: () => showPage('appearance'),
-      description: 'Skin, light or dark, editor themes, fonts and notifications. Each change applies at once.' },
-    { label: 'Behaviours', page: true, run: () => showPage('behaviours'),
-      description: 'Switches for how the editor acts (the file info on changed-file tabs, …), kept in settings.user.toml; each change applies at once.' },
-    { label: 'Code editor', page: true, run: () => showPage('codeeditor'),
-      description: 'The vendored CodeMirror addons, each with an on/off switch kept in this browser; a change applies to the open editors at once.' },
-    { label: 'Shortcuts', page: true, run: () => showPage('shortcuts'),
-      description: 'The [shortcuts] and [worktree_shortcuts] tables of settings.user.toml; each change is saved and the keys follow at once.' },
-    { label: 'Notes', page: true, run: () => showPage('notes'),
+    { label: 'Settings', page: () => element('div', { class: 'page' }), run: () => showPage('settings'),
+      description: 'One page, pivot tabs on top: appearance (light/dark, accent colour, themes, fonts, notifications), behaviours, code editor addons, shortcuts. Each change applies at once.' },
+    { label: 'Notes', page: () => element('div', { class: 'page' }), run: () => showPage('notes'),
       description: 'Every LLM note on this worktree, oldest first; click one to edit or delete it, the button leaves a new one.' },
+    { label: 'Agent CLI', page: () => element('div', { class: 'page' }), run: () => showPage('ai'),
+      description: 'A client for the agent CLI on this system (vibe/claude), run headlessly in this worktree — one run per question; answers land above, the footer box asks, follow-ups resume the stored session.' },
     '-',
-    { label: 'Help', page: true, run: () => showPage('help'),
-      description: 'How everything works, and the other documents: quickstart, plugins, design, guidelines.' },
+    { label: 'Help', page: () => element('div', { class: 'page' }), run: () => showPage('help'),
+      description: 'How everything works, and the other documents: quickstart, plugins, design, guidelines, open source.' },
+    '-',
+    { label: `Version ${version}`, run: () => window.open('https://github.com/fredericorecsky/lgp7-IDE/releases/latest', '_blank', 'noopener'),
+      description: `This editor's version (__version__ in editor/__init__.py) — opens the latest release on GitHub.` },
   ]);
   attachMenu(document.getElementById('files-title'), () => [
     { label: 'All files', checked: tree.view() === 'all', run: () => switchTreeView('all'),
@@ -542,12 +598,25 @@ async function start() {
       description: `Show a notification when the files view switches, by this menu or by ${keys.mode || 'its shortcut'}.` },
   ], () => (keys.mode ? `press ${keys.mode} to switch between all files and changed only` : ''));
   window.addEventListener('focus', catchUp);
-  // A Markdown preview asks for a worktree file its link points to. Only our own preview frames are heard.
+  // A Markdown preview asks for a worktree file its link points to, for the code of a block to copy here (when the
+  // sandboxed frame's own clipboard is refused), or for an LLM note on a text selection. Only our own preview
+  // frames are heard; the frame's src names the worktree and file the note is about.
   window.addEventListener('message', (event) => {
     const frames = [...document.querySelectorAll('iframe.preview-frame')];
-    if (!frames.some((frame) => frame.contentWindow === event.source)) return;
+    const frame = frames.find((f) => f.contentWindow === event.source);
+    if (!frame) return;
     if (event.data?.type === 'open' && typeof event.data.path === 'string') openTab('file', event.data.path);
+    if (event.data?.type === 'copy' && typeof event.data.text === 'string') {
+      copyText(event.data.text).then((ok) => toast('preview', ok ? 'code copied' : 'the browser refused the clipboard — select the code instead'));
+    }
+    if (event.data?.type === 'note' && typeof event.data.text === 'string' && event.data.text.trim()) {
+      const src = new URL(frame.src, location.href).searchParams;
+      notes.add({ from: { worktree: src.get('w') || undefined, path: src.get('path') || '', quote: event.data.text } });
+    }
   });
+  // A code block's copy button, on any page that shows Markdown (Help documents — the vendored codeblock
+  // component). Runbook docs attach it themselves and stop propagation for their copy-tick.
+  attachCodeblockCopy(document);
   window.addEventListener('beforeunload', (event) => {
     if (tabs.anyDirty()) event.preventDefault();
   });
@@ -558,7 +627,12 @@ async function start() {
     close_tab: () => tabs.closeActive(),
     cycle_tab: () => tabs.cycleActive(),
     llm_note: () => (tabs.activeId() ? notes.add() : notes.add({ onWorktree: true })),
+    notes: () => showPage('notes'),
+    ai: () => showPage('ai'),
     stage_close: stageAndClose,
+    // The action screen: close the worktree's tabs (a dirty one asks); the empty side then shows the actions
+    // and the commit box. For a given worktree, combine with its [worktree_shortcuts] combination.
+    actions: async () => { await tabs.closeAll(); },
     term_wrap: () => {
       const tab = tabs.get(tabs.activeId());
       if (!tab?.toggleWrap) return;
@@ -574,23 +648,45 @@ async function start() {
       }
       await showTerminal();
     },
+    // Ctrl+Shift+1: jump to the default worktree (the default_worktree setting).
+    default_worktree: () => {
+      if (defaultWorktree) void switchToWorktree(defaultWorktree);
+      else toast('shortcut', 'no default_worktree in the settings');
+    },
   }, switchToWorktree);
+  startEvents();  // the page's one SSE stream: all terminal output and the commands, on one connection
   listenForCommands(runCommand);
 }
 
 // A command from the server: a plugins' status change, a plugin's notification, or for the worktree on screen only, a file's new problems
 // or a tab to open or close (from another client).
-async function runCommand({ action, kind, path, worktree: target, title, text }) {
+async function runCommand(command) {
+  const { action, kind, path, worktree: target, title, text } = command;
   if (action === 'plugins') return refreshPlugins();
   if (action === 'notify') return toast(title, text);
+  // A headless agent run (agent_permission "ask") wants to run a tool: yes/no only, answered to the parked call.
+  if (action === 'agent_approve') {
+    const yes = await ask(`The agent wants to run ${command.tool}:\n${command.input || ''}`, [
+      { label: 'yes', value: 'yes', primary: true }, { label: 'no', value: 'no' },
+    ]);
+    await api.answerAgentApproval(command.id, yes === 'yes').catch(() => {});
+    return;
+  }
   if (action === 'notes') {
     showWorktreeInfo();
-    // Open file tabs re-draw their gutter balls / note widgets.
-    for (const tab of tabs.all()) tab.refreshNotes?.();
+    // Open file tabs re-draw their gutter balls / note widgets. (The notes page is an app page, not a tab: it
+    // subscribes to the same commands itself and leaves a removed note's detail — a deleted runbook's terminal
+    // pane goes with it, the server killed the PTY.)
+    for (const tab of tabs.all()) tab.refreshNotes?.(command);
     return;
   }
   if (target !== worktree) return;
-  if (action === 'worktree') return showWorktreeInfo();
+  if (action === 'worktree') {
+    // Only the worktree's facts changed, not its files: redraw the info panel, skip the catch-up.
+    return showWorktreeInfo();
+  }
+  // Another client (the MCP refresh tool) says files changed behind the editor's back.
+  if (action === 'refresh') return scheduleCatchUp();
   // A file's editor may be its own tab, or a diff tab switched to the file: both hear about it.
   const editors = [tabs.get(`file:${path}`), tabs.get(`diff:${path}`)].filter(Boolean);
   if (action === 'problems') return Promise.all(editors.map((tab) => tab.refreshProblems?.()));

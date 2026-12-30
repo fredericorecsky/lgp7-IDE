@@ -2,14 +2,20 @@
 // A file tab reloads what changed on disk, shows the plugins' problems (underline and gutter mark), and shows why
 // plugins refused a save; Markdown cycles its layout (split, preview only, file only).
 
-import { ApiError, createFile, fileInformation, fileProblems, fileTable, getDoc, markdownPreviewUrl, rawUrl, readFile, saveFile, sendChanged } from './api.js';
-import { ask } from './components/modal.js';
-import { clear, element } from './dom.js';
-import { addonOptions, registerEditor } from './addons.js';
-import { currentTheme, diffInfoOn, register } from './appearance.js';
+import { ApiError, createFile, deleteNote, deletePath, editNote, fileInformation, fileProblems, fileTable, getDoc, getNote, gitIgnore, gitMv, gitRm, markdownPreviewUrl, rawUrl, readFile, saveFile, sendChanged, setNoteState, stageFile, stashFile } from './api.js';
+import { ask } from '/static/vendor/lgp7/js/index.js';
+import { clear, createLudicrama, element, renderMarkdown, toast } from '/static/vendor/lgp7/js/index.js';
+import { addonOptions, addonRows, registerEditor } from './addons.js';
+import { appearanceRows, currentTheme, diffInfoOn, register } from './appearance.js';
+import { behavioursRows } from './behaviours.js';
+import { onCommands } from './events.js';
 import { askPath } from './pathpicker.js';
 import { isMarkdown, modeFor } from './modes.js';
+import { wordRanges } from './worddiff.js';
 import { doneButton, noteMarks, notePlace, openNoteEdit, replyBlock } from './note.js';
+import { noteDoc, notesTable } from './notestable.js';
+import { runbookFilePane, runbookView } from './runbook.js';
+import { shortcutsSection } from './shortcutspage.js';
 
 // Pauses in typing: the frame turns gray after IDLE_MS, the unsaved text goes to the plugins (the file.changed
 // event) after CHECK_MS; once they are done the frame is blue again, or red on an error.
@@ -23,14 +29,15 @@ const LAYOUTS = [
   { name: 'file', label: 'file' },
 ];
 
-// Save text as a new file: a folder picker from startFolder, asked again while the path exists. False if cancelled.
+// Save text as a new file: a folder picker from startFolder, asked again while the path exists. The chosen path,
+// or false when cancelled — the caller keeps it (Alt+A stages a new file where it was saved).
 async function saveAsNew(worktree, startFolder, startName, text) {
   for (;;) {
     const path = await askPath(worktree, startFolder, startName);
     if (!path) return false;
     try {
       await createFile(worktree, path, text);
-      return true;
+      return path;
     } catch (error) {
       const reason = error instanceof ApiError && error.status === 409 ? `${path} already exists.` : `Could not save ${path}: ${error.message}`;
       await ask(`${reason} Pick another path.`, [{ label: 'OK', value: 'ok' }]);
@@ -143,7 +150,7 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
   }
 
   function refreshPreview() {
-    if (preview) preview.src = markdownPreviewUrl(worktree, path);
+    if (preview) preview.src = markdownPreviewUrl(worktree, path) + (LAYOUTS[layout]?.name === 'preview' ? '&full=1' : '');
   }
 
   let marks = [];
@@ -286,6 +293,8 @@ export function editorView(worktree, path, file, onDirty, onActivity = () => {},
   function cycle() {
     layout = (layout + 1) % LAYOUTS.length;
     view.dataset.layout = LAYOUTS[layout].name;
+    // Preview-only gets the full width: the preview page drops its 46rem cap with full=1.
+    if (preview) preview.src = markdownPreviewUrl(worktree, path) + (LAYOUTS[layout].name === 'preview' ? '&full=1' : '');
     editor.refresh();
     return LAYOUTS[layout].label;
   }
@@ -327,10 +336,17 @@ export function newFileView(worktree, folder, onDirty) {
   registerEditor(editor);
   editor.on('change', () => onDirty(editor.getValue() !== ''));
 
+  // Where the file went when saved, so Alt+A can stage it right after.
+  let savedPath = null;
   return {
     element: element('div', { class: 'view' }, pane),
     isDirty: () => editor.getValue() !== '',
-    save: () => saveAsNew(worktree, folder, '', editor.getValue()),
+    save: async () => {
+      const path = await saveAsNew(worktree, folder, '', editor.getValue());
+      if (path) savedPath = path;
+      return Boolean(path);
+    },
+    savedPath: () => savedPath,
     onShow: () => {
       editor.refresh();
       editor.focus();
@@ -344,8 +360,80 @@ function quotedLines(row) {
   return [...(row.left_no != null ? [`-${row.left}`] : []), ...(row.right_no != null ? [`+${row.right}`] : [])];
 }
 
-// path: the file the diff is of, so a note can be left on it.
-export function diffView(rows, path) {
+// Above this many lines a diff is not syntax-highlighted (the plain table), like a huge file in the editor.
+const MAX_HIGHLIGHT_LINES = 5000;
+
+// Python's splitlines() for the texts the server sends: \r\n and \r count as line breaks, and a trailing newline
+// does not make an extra empty line (so line numbers match the server's rows).
+function splitLines(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  if (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+// Tokenize a whole text with its CodeMirror mode — one pass over the whole text, so a multi-line construct (a
+// block comment, a triple-quoted string) colours correctly across lines — split into one token list per line.
+function highlightLines(text, mode) {
+  const lines = splitLines(text);
+  if (!mode) return lines.map((line) => [{ text: line, style: null }]);
+  const cm = window.CodeMirror;
+  const cmMode = cm.getMode(cm.defaults, mode);
+  let state = cmMode.startState ? cmMode.startState() : {};
+  return lines.map((line) => {
+    const stream = new cm.StringStream(line);
+    const tokens = [];
+    while (!stream.eol()) {
+      const start = stream.pos;
+      const style = cmMode.token(stream, state);
+      if (stream.pos === start) stream.next();  // a mode that consumed nothing: force progress
+      tokens.push({ text: stream.current(), style });
+      stream.start = stream.pos;
+    }
+    if (!tokens.length) tokens.push({ text: '', style: null });
+    state = cm.copyState(cmMode, state);
+    return tokens.map((token) => ({
+      text: token.text,
+      style: token.style ? token.style.split(' ').filter(Boolean).map((part) => `cm-${part}`).join(' ') : null,
+    }));
+  });
+}
+
+// One line's tokens into a cell; wordMarks (a per-char marks array over the line plus its class) splits spans so
+// the changed words carry the word class on top of their syntax class.
+function codeCell(cls, tokens, wordMarks) {
+  const td = element('td', { class: cls });
+  let offset = 0;
+  for (const token of tokens) {
+    let pos = 0;
+    while (pos < token.text.length) {
+      const marked = wordMarks ? wordMarks.marks[offset + pos] : 0;
+      let end = pos + 1;
+      while (end < token.text.length && (wordMarks ? wordMarks.marks[offset + end] : 0) === marked) end++;
+      const classes = [token.style, marked ? wordMarks.cls : null].filter(Boolean).join(' ');
+      const span = element('span', { text: token.text.slice(pos, end) });
+      if (classes) span.className = classes;
+      td.append(span);
+      pos = end;
+    }
+    offset += token.text.length;
+  }
+  return td;
+}
+
+// Word-level marks for a changed line pair: the differing char ranges on each side (del struck, add underlined).
+function wordMarksFor(a, b) {
+  const [rangesA, rangesB] = wordRanges(a, b);
+  const marksOf = (text, ranges) => {
+    const marks = new Uint8Array(text.length);
+    for (const [from, to] of ranges) for (let i = from; i < Math.min(to, text.length); i++) marks[i] = 1;
+    return marks;
+  };
+  return { left: { marks: marksOf(a, rangesA), cls: 'word-del' }, right: { marks: marksOf(b, rangesB), cls: 'word-add' } };
+}
+
+// data: the /api/diff answer {rows, old, new, language}; path: the file the diff is of, so a note can be left on it.
+export function diffView(data, path) {
+  const rows = data.rows;
   // Column widths up front: a fixed table otherwise sizes its columns from the first row, often a fold.
   const columns = element(
     'colgroup',
@@ -356,19 +444,27 @@ export function diffView(rows, path) {
     element('col', {}),
   );
   const table = element('table', { class: 'diff' }, columns);
+  // Syntax highlighting: both sides' full texts (the server omits them over the size cap), tokenized once each
+  // with the file's mode; above MAX_HIGHLIGHT_LINES the table stays plain.
+  const mode = modeFor(data.language);
+  const highlight = Boolean(mode && data.old != null && data.new != null
+    && Math.max(splitLines(data.old).length, splitLines(data.new).length) <= MAX_HIGHLIGHT_LINES);
+  const leftTokens = highlight ? highlightLines(data.old, mode) : null;
+  const rightTokens = highlight ? highlightLines(data.new, mode) : null;
   const rowOf = new Map();
   for (const row of rows) {
     if (row.kind === 'fold') {
       table.append(element('tr', { class: 'fold' }, element('td', { colspan: '4', text: `… ${row.count} unchanged lines …` })));
       continue;
     }
+    const marks = highlight && row.kind === 'replace' && row.left != null && row.right != null ? wordMarksFor(row.left, row.right) : null;
     const line = element(
       'tr',
       { class: row.kind },
       element('td', { class: 'no', text: row.left_no ?? '' }),
-      element('td', { class: 'old', text: row.left ?? '' }),
+      leftTokens && row.left_no != null ? codeCell('old', leftTokens[row.left_no - 1], marks?.left) : element('td', { class: 'old', text: row.left ?? '' }),
       element('td', { class: 'no', text: row.right_no ?? '' }),
-      element('td', { class: 'new', text: row.right ?? '' }),
+      rightTokens && row.right_no != null ? codeCell('new', rightTokens[row.right_no - 1], marks?.right) : element('td', { class: 'new', text: row.right ?? '' }),
     );
     rowOf.set(line, row);
     table.append(line);
@@ -386,7 +482,10 @@ export function diffView(rows, path) {
   }
 
   const changed = rows.some((row) => row.kind !== 'fold' && row.kind !== 'same');
-  const content = changed ? table : element('p', { class: 'notice muted', text: 'No difference with HEAD.' });
+  // The table sits in a theme-scoped CodeMirror container, so the active theme's cm-* token colours apply.
+  const content = changed
+    ? element('div', { class: `diff-cm CodeMirror cm-s-${currentTheme()}` }, table)
+    : element('p', { class: 'notice muted', text: 'No difference with HEAD.' });
   return { ...staticView(element('div', { class: 'pane' }, content)), path, selection, noteOn: () => 'diff' };
 }
 
@@ -460,8 +559,12 @@ export async function diffAndEditorView(path, loadDiff, loadEditor, loadBlame, l
 }
 
 // Blame: each line of the working copy with its last commit (hash, date, author, subject), the commit shown once per
-// run of lines; lines not committed yet say so.
-export function blameView(lines, path) {
+// run of lines; lines not committed yet say so. data: the /api/blame answer {lines, language}.
+export function blameView(data, path) {
+  const lines = data.lines;
+  const mode = modeFor(data.language);
+  const text = lines.map((entry) => entry.text).join('\n');
+  const tokens = mode && splitLines(text).length <= MAX_HIGHLIGHT_LINES ? highlightLines(text, mode) : null;
   const table = element('table', { class: 'blame' });
   let previous;
   for (const { line, text, hash, date, author, summary } of lines) {
@@ -475,11 +578,13 @@ export function blameView(lines, path) {
         element('td', { class: 'commit', text: first ? commit : '', title: summary ?? '' }),
         element('td', { class: 'summary', text: first ? summary ?? '' : '', title: summary ?? '' }),
         element('td', { class: 'no', text: String(line) }),
-        element('td', { class: 'code', text }),
+        tokens ? codeCell('code', tokens[line - 1]) : element('td', { class: 'code', text }),
       ),
     );
   }
-  const content = lines.length ? table : element('p', { class: 'notice muted', text: 'Empty file.' });
+  const content = lines.length
+    ? element('div', { class: `blame-cm CodeMirror cm-s-${currentTheme()}` }, table)
+    : element('p', { class: 'notice muted', text: 'Empty file.' });
   return { ...staticView(element('div', { class: 'pane' }, content)), path };
 }
 
@@ -500,13 +605,80 @@ function infoSection({ title, rows, text, plugin }) {
 // A file's information, two columns: left what is true of any file (file system, text, git) plus, at its end, the
 // notes left on the file (any: with lines or not, from the editor or over MCP); right what the plugins know of this
 // kind of file, after the problems.
-export function infoView({ general, plugins, problems }, fileNotes = []) {
-  const left = element('div', { class: 'info-column' }, ...general.map(infoSection));
+// Operations on the file, as a row of the design's button components (lowercase text, all alike) placed before the
+// Text section; delete first asks in a modal. What they do depends on git knowing the file: tracked — delete
+// (git rm), ignore (append to .gitignore), move (git mv), stash (just this file); not tracked — delete (off disk
+// only), ignore, move (a plain move), add (git add). file: {worktree, path, tracked, onGit} — onGit runs after a
+// successful command, so the tree and this view follow.
+function gitButtons(file) {
+  const { worktree, path, tracked, onGit } = file;
+  const row = element('div', { class: 'info-git-buttons' });
+  const add = (label, title, run) => {
+    const button = element('button', { type: 'button', text: label, title });
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        if (await run()) {
+          toast('git', `${label}: ${path}`);
+          onGit?.();
+        }
+      } catch (error) {
+        toast('git', error.message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    row.append(button);
+  };
+  add('delete', tracked ? 'git rm: out of the index and off disk' : 'off disk only: git does not know this file', async () => {
+    const answer = await ask(`Delete ${path}? ${tracked ? 'git rm takes it out of the index and off disk.' : 'The file is not in git: it is removed from disk only.'}`,
+      [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'ok', primary: true }]);
+    if (answer !== 'ok') return false;
+    if (tracked) await gitRm(worktree, path);
+    else await deletePath(worktree, path, false);
+    return true;
+  });
+  add('ignore', 'append /path to the worktree’s .gitignore', async () => {
+    await gitIgnore(worktree, path);
+    return true;
+  });
+  add('move', tracked ? 'git mv to a new path (picked in the worktree)' : 'move to a new path (picked in the worktree)', async () => {
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const to = await askPath(worktree, folder, path.split('/').pop(), 'file');
+    if (!to || to === path) return false;
+    await gitMv(worktree, path, to);
+    return true;
+  });
+  if (tracked) {
+    add('stash', 'git stash push of just this file', async () => {
+      await stashFile(worktree, path);
+      return true;
+    });
+  } else {
+    add('add', 'git add: into the index', async () => {
+      await stageFile(worktree, path);
+      return true;
+    });
+  }
+  return row;
+}
+
+export function infoView({ general, plugins, problems }, fileNotes = [], file = null) {
+  const left = element('div', { class: 'info-column' });
+  let buttonsPlaced = false;
+  for (const section of general) {
+    if (!buttonsPlaced && file && section.title === 'Text') {
+      left.append(gitButtons(file));
+      buttonsPlaced = true;
+    }
+    left.append(infoSection(section));
+  }
+  if (!buttonsPlaced && file) left.append(gitButtons(file));
   if (fileNotes.length) {
     const list = element('ul', { class: 'notes-list' }, ...fileNotes.map((note) => {
       const item = element('button', { type: 'button', class: 'note-item', title: 'Edit or delete' },
         element('span', { class: 'note-place', text: notePlace(note) }),
-        element('span', { class: 'note-text', text: note.text }),
+        element('span', { class: 'note-text', text: note.preview ?? note.text }),
         replyBlock(note));
       item.addEventListener('click', () => openNoteEdit(note));
       const li = element('li', {}, item, doneButton(note, () => li.remove()));
@@ -687,6 +859,8 @@ export async function cycledViews(path, order, labels, load, keep = () => false)
     cycle,
     ownInfo: true,  // the cycle already includes an info view: do not wrap this tab in another one
     onShow: () => current().onShow(),
+    // The tab closes: every made view closes too (the editor view keeps nothing, a runbook pane kills its terminal).
+    onClose: () => { for (const made1 of Object.values(made)) made1.onClose?.(); },
     isDirty: () => current().isDirty?.() ?? false,
     save: async () => current().save?.() ?? true,
     selection: () => current().selection?.() ?? null,
@@ -697,6 +871,19 @@ export async function cycledViews(path, order, labels, load, keep = () => false)
     refreshProblems: async () => current().refreshProblems?.(),
     checked: async () => current().checked?.(),
   };
+}
+
+// A Markdown file with the runbook frontmatter (type: ops.runbook) as a tab: runbook (the document beside a
+// terminal of its own) → file (the source editor, kept with its unsaved changes) → info. The runbook's step state
+// lives in memory only — the file is never written.
+export function runbookFileView(worktree, path, file, onDirty, onActivity, mark) {
+  const loaders = {
+    runbook: () => runbookFilePane(worktree, path, file),
+    file: () => editorView(worktree, path, file, onDirty, onActivity, mark),
+    info: async () => infoView(await fileInformation(worktree, path)),
+  };
+  return cycledViews(path, ['runbook', 'file', 'info'], { runbook: 'runbook', file: 'file', info: 'info' },
+    (name) => loaders[name](), (name) => name !== 'info');
 }
 
 // An svg tab: preview (the rendered image) → info → source (the editor, kept with its unsaved changes) → preview.
@@ -827,6 +1014,7 @@ export function pluginsView(load, toggle) {
       list.append(element('div', { class: `plugins-entry ${!plugin.enabled ? 'plugins-off' : ''} ${failing ? 'plugins-failing' : ''}` },
         switchFor(plugin),
         name,
+        plugin.user ? element('span', { class: 'plugins-user', text: 'user', title: 'from plugins_user/' }) : null,
         element('span', { class: 'plugins-state', text: state })));
     }
     if (!answer.plugins.length) list.append(element('p', { class: 'muted', text: 'No plugins found.' }));
@@ -851,17 +1039,102 @@ export function pluginsView(load, toggle) {
   return { ...staticView(page), onShow: show };
 }
 
-// A page of controls in a tab (Appearance): a title and its rows, nothing to save.
-export function pageView(title, rows) {
-  return staticView(element('div', { class: 'pane page' }, element('h2', { class: 'label', text: title }), ...rows));
+// Worktree → Settings: one page, a pivot row on top (like Help) switching between the sections — appearance,
+// behaviours, code editor, shortcuts. Each section builds once, when first shown; a section with onShow (the
+// shortcuts) refreshes every time it shows.
+export function settingsView() {
+  const pivot = element('nav', { class: 'pivot', 'aria-label': 'Settings section' });
+  const body = element('div', { class: 'settings-body' });
+  const page = element('div', { class: 'pane page settings-page' }, element('h2', { class: 'label', text: 'Settings' }), pivot, body);
+  const sections = [
+    { name: 'appearance', load: async () => ({ element: element('div', { class: 'settings-section' }, ...(await appearanceRows())) }) },
+    { name: 'behaviours', load: async () => ({ element: element('div', { class: 'settings-section' }, ...(await behavioursRows())) }) },
+    { name: 'codeeditor', label: 'code editor', load: () => ({ element: element('div', { class: 'settings-section' }, ...addonRows()) }) },
+    { name: 'shortcuts', load: () => { const section = shortcutsSection(); return { element: section.element, onShow: section.refresh }; } },
+  ];
+  const built = new Map();
+  let current = null;
+  async function show(section) {
+    if (current === section.name) return;
+    current = section.name;
+    for (const button of pivot.children) {
+      const on = button.dataset.section === section.name;
+      button.classList.toggle('current', on);
+      if (on) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    }
+    clear(body);
+    if (!built.has(section.name)) built.set(section.name, await section.load());
+    const pane = built.get(section.name);
+    body.append(pane.element);
+    pane.onShow?.();
+  }
+  for (const section of sections) {
+    const button = element('button', { type: 'button', 'data-section': section.name, text: section.label ?? section.name });
+    button.addEventListener('click', () => show(section));
+    pivot.append(button);
+  }
+  show(sections[0]);
+  return staticView(page);
 }
 
-// Worktree → Notes: every LLM note on the worktree, oldest first; a click on one edits or deletes it, the button
-// leaves a new one on the worktree. Reloaded each time the page shows.
-export function notesView(load, add, edit) {
-  const list = element('ul', { class: 'notes-list' });
-  const addButton = element('button', { type: 'button', class: 'small add-note', text: 'Add a note' });
-  const page = element('div', { class: 'pane page' }, element('h2', { class: 'label', text: 'Notes' }), addButton, list);
+// Worktree → Notes: the vendored ludicrama (createLudicrama) — the notes list is the first section, then, for any
+// note type, its preview, its editor, and the actions (done/save/delete); a click on a row pans the strip
+// horizontally to the preview. A plain note or context previews as Markdown text; a runbook previews as the
+// Markdown+terminal component (runbook.js) and its editor holds the Markdown entity. The sheet header says Notes.
+// The list reloads each time the page shows.
+export function notesView(load, add, edit, worktree) {
+  const tableHolder = element('div', { class: 'notes-table-wrap' });
+  const addItem = element('button', { type: 'button', class: 'small add-note', text: 'Add a note' });
+  const listContent = element('div', { class: 'notes-list' },
+    element('div', { class: 'row notes-list-head' }, addItem), tableHolder);
+  // The strip after the list: the open note's preview, then the editor (a plain note's text), then the actions
+  // (done, save, delete — literal bordered buttons). A runbook opens in the preview section alone.
+  const preview = element('div', { class: 'notes-detail' });
+  const editor = element('div', { class: 'notes-edit' });
+  const actions = element('div', { class: 'notes-actions' });
+  const page = element('div', { class: 'notes-page' });
+  const drama = createLudicrama(page, {
+    sections: [
+      { title: 'list', content: listContent },
+      { title: 'note', content: preview },
+      { title: 'edit', content: editor },
+      { title: 'actions', content: actions },
+    ],
+  });
+  const previewTitle = drama.sections[1].querySelector('.ludicrama-section-title');
+  let open = null;  // the component open in the preview section (runbook), to close its terminal when it goes
+  let openId = null;  // the note shown in the preview section
+  let editorField = null;  // the textarea in the edit section, of the note open in the preview
+
+  async function current(id) {
+    // The list carries summaries; the opened note is fetched in full (getNote) — rendered only when shown.
+    try {
+      return await getNote(id);
+    } catch {
+      return null;
+    }
+  }
+
+  function resetDetail() {
+    open?.onClose?.();  // a runbook's terminal is killed with its view
+    open = null;
+    openId = null;
+    editorField = null;
+    clear(preview);
+    previewTitle.textContent = 'note';
+    preview.append(element('p', { class: 'muted notes-empty', text: 'Pick a note on the list.' }));
+    clear(editor);
+    editor.append(element('p', { class: 'muted notes-empty', text: 'Nothing to edit.' }));
+    clear(actions);
+    actions.append(element('p', { class: 'muted notes-empty', text: 'Open a note first.' }));
+  }
+
+  function backToList() {
+    resetDetail();
+    drama.go(0);
+  }
+
   async function show() {
     let notes = [];
     try {
@@ -869,20 +1142,149 @@ export function notesView(load, add, edit) {
     } catch {
       notes = [];
     }
-    clear(list);
-    if (!notes.length) list.append(element('li', { class: 'muted', text: 'No notes yet.' }));
-    for (const note of notes) {
-      const item = element('button', { type: 'button', class: 'note-item', title: 'Edit or delete' },
-        element('span', { class: 'note-place', text: notePlace(note) }),
-        element('span', { class: 'note-text', text: note.text }),
-        replyBlock(note));
-      item.addEventListener('click', async () => { if (await edit(note)) await show(); });
-      list.append(element('li', {}, item, doneButton(note, show)));
+    clear(tableHolder);
+    tableHolder.append(notesTable(notes, { onOpen: (note) => openNote(note) }));
+  }
+
+  // The actions section for the open plain note: done (a context closes tagged done, anything else is cleared),
+  // save (the edit section's text), delete (asked first in a modal).
+  function fillActions(note) {
+    clear(actions);
+    const row = element('div', { class: 'notes-actions-row' });
+    const mk = (label, title, run) => {
+      const button = element('button', { type: 'button', text: label, title });
+      button.addEventListener('click', async (event) => {
+        event.stopPropagation();  // the ludicrama track pans on section clicks
+        button.disabled = true;
+        try {
+          await run();
+        } catch (error) {
+          toast('notes', error.message);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      row.append(button);
+    };
+    mk('done', (note.type || 'note') === 'context'
+      ? 'Done — close this context (it stays on the list, tagged done)'
+      : 'Done with this note — clear it', async () => {
+      if ((note.type || 'note') === 'context') await setNoteState(note.id, 'done');
+      else await deleteNote(note.id);
+      await show();
+      backToList();
+    });
+    mk('save', 'Save the edited text', async () => {
+      const text = editorField?.value.trim() ?? '';
+      if (!text || text === note.text) return;
+      await editNote(note.id, { text });  // a runbook's new text is its new Markdown entity — the server re-parses it
+      await show();
+      const fresh = await current(note.id);
+      if (!fresh) return backToList();
+      // A runbook stays open in the preview section: refresh it there instead of rebuilding its terminal.
+      if (Array.isArray(fresh.steps) && open) await open.refresh(fresh);
+      else openNote(fresh);
+    });
+    mk('delete', 'Delete this note', async () => {
+      const answer = await ask(`Delete note #${note.id}?`,
+        [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete', value: 'ok', primary: true }]);
+      if (answer !== 'ok') return;
+      await deleteNote(note.id);
+      await show();
+      backToList();
+    });
+    actions.append(row);
+  }
+
+  async function openNote(note) {
+    const full = await current(note.id);  // summaries in the list; the full note (text, step results) only when opened
+    if (!full) return;
+    note = full;
+    openId = note.id;
+    if (Array.isArray(note.steps)) return showRunbook(note);
+    open?.onClose?.();
+    open = null;
+    clear(preview);
+    previewTitle.textContent = note.type || 'note';
+    // The note in full, as Markdown (the vendored renderer is safe by construction; code blocks get copy buttons).
+    const textNode = renderMarkdown(note.text || '');
+    const replyNode = note.reply ? renderMarkdown(note.reply) : null;
+    preview.append(noteDoc(note, { textNode, replyNode }));
+    clear(editor);
+    editorField = element('textarea', { class: 'field notes-edit-field', rows: '12', 'aria-label': 'Note text' });
+    editorField.value = note.text || '';
+    editor.append(editorField);
+    fillActions(note);
+    drama.go(1);
+  }
+
+  async function showRunbook(note) {
+    open?.onClose?.();
+    clear(preview);
+    previewTitle.textContent = 'runbook';
+    // Same strip as a plain note: the runbook component in the preview, its Markdown entity in the editor, the
+    // actions below.
+    clear(editor);
+    editorField = element('textarea', { class: 'field notes-edit-field', rows: '12', 'aria-label': 'Runbook Markdown' });
+    editorField.value = note.text || '';
+    editor.append(editorField);
+    fillActions(note);
+    const view = await runbookView(note, {
+      worktree,
+      onBack: backToList,
+      // A step change can land after the component closed (the API call was already in flight): guard on `open`.
+      onChanged: async () => {
+        const mine = open;
+        if (!mine) return;
+        const fresh = await current(note.id);
+        if (open !== mine) return;
+        if (fresh) await mine.refresh(fresh);
+        else { await show(); backToList(); }
+      },
+      onEdit: async (fresh) => {
+        if (!(await edit(fresh))) return;
+        const mine = open;
+        const again = await current(fresh.id);
+        if (mine && open === mine && again) await mine.refresh(again);
+        else { await show(); backToList(); }
+      },
+      onDone: async (done) => { await deleteNote(done.id); await show(); backToList(); },
+    });
+    open = view;
+    preview.append(view.element);
+    view.onShow?.();
+    drama.go(1);
+  }
+
+  addItem.addEventListener('click', async (event) => { event.stopPropagation(); if (await add()) await show(); });
+
+  // A 'notes' command ({changed, removed}) — on the page's one SSE stream, like everything else. The notes view is an app
+  // page (Worktree → Notes), not a tab, so it subscribes itself: re-render the rows; when the open note was
+  // removed, leave its detail (a deleted runbook's terminal pane goes with it — the server killed the PTY).
+  async function onNotesCommand(command) {
+    const removed = command?.removed ?? [];
+    const changed = command?.changed ?? [];
+    if (openId !== null && removed.includes(openId)) {
+      await show();
+      backToList();
+      return;
+    }
+    await show();
+    if (openId !== null && changed.includes(openId) && open) {
+      const fresh = await current(openId);
+      if (fresh) await open.refresh(fresh);
     }
   }
-  addButton.addEventListener('click', async () => { if (await add()) await show(); });
+  const offCommands = onCommands((command) => { if (command.action === 'notes') void onNotesCommand(command); });
+
+  resetDetail();
   show();
-  return { ...staticView(page), onShow: show };
+  // The page's tab closes: the open runbook's terminal is killed with its view, and the command subscription goes.
+  return {
+    ...staticView(page),
+    onShow: show,
+    onClose: () => { open?.onClose?.(); open = null; openId = null; offCommands(); },
+  };
 }
 
 export function noticeView(text) {

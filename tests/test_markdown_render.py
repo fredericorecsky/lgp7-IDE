@@ -27,6 +27,12 @@ class MarkdownRenderTest(unittest.TestCase):
         self.assertIn('mermaid.initialize', diagram.html)
         self.assertNotEqual(plain.nonce, diagram.nonce)
 
+    def test_the_page_inlines_the_selection_note_script_with_the_nonce(self):
+        page = render_page('# Title\n\ntext\n', 'a.md')
+        self.assertEqual(page.html.count(f'<script nonce="{page.nonce}">'), 3)  # links, copy, note
+        self.assertIn("postMessage({ type: 'note', text }, '*')", page.html)
+        self.assertIn('note-fab', page.html)  # the floating button's class, styled in the inlined preview.css
+
     def test_front_matter_is_a_table_and_not_markdown(self):
         text = '---\nstate: waiting\ntags:\n  - a\n  - b\ntitle: <x>\n---\n\n# Body\n'
         page = render_page(text, 'a.md').html
@@ -36,6 +42,17 @@ class MarkdownRenderTest(unittest.TestCase):
         self.assertNotIn('<hr', page)
         self.assertIn('id="body"', page)
         self.assertNotIn('class="front-matter"', render_page('# No front matter\n\n---\n', 'a.md').html)
+
+    def test_every_code_block_gets_a_copy_button_and_the_page_the_copy_script(self):
+        text = '# T\n\n```sh\nmake test\n```\n\ntext with `inline` code\n\n    indented block\n\n```mermaid\ngraph TD; A-->B\n```\n'
+        page = render_page(text, 'a.md')
+        self.assertEqual(page.html.count('<div class="codeblock">'), 2)  # fenced + indented, not the inline code or the mermaid block
+        self.assertEqual(page.html.count('class="copy"'), 2)
+        self.assertIn('execCommand', page.html)  # the inlined copy script, nonce'd
+        self.assertIn(f'nonce="{page.nonce}"', page.html)
+        fragment = render_doc(text, 'docs/a.md')
+        self.assertEqual(fragment.count('<div class="codeblock">'), 2)  # the editor's own doc pages get the buttons too
+        self.assertNotIn('<script', fragment)
 
     def test_the_editors_documents_render_for_the_page_without_raw_html(self):
         page = get_doc(None, {'name': 'help'})['html']

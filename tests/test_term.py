@@ -66,6 +66,36 @@ class TerminalsTest(unittest.TestCase):
             self.assertFalse(alive)
             terms.close_all()
 
+    def test_probe_and_tail_replay(self):
+        # the term view's open: probe where the buffer ends (after beyond the end, no wait -> empty chunk + at),
+        # then replay only the tail — never the whole multi-MB buffer in one write
+        terms = Terminals()
+        with tempfile.TemporaryDirectory() as folder:
+            term_id = terms.spawn(Path(folder), command=['sh', '-c', 'for i in $(seq 1 2000); do echo "line $i padding padding padding"; done; sleep 30'])
+            try:
+                deadline = time.time() + 10
+                while time.time() < deadline:
+                    probe = terms.output_after(term_id, 2**53 - 1, wait_sec=0)
+                    if probe['at'] > 30000:
+                        break
+                    time.sleep(0.1)
+                probe = terms.output_after(term_id, 2**53 - 1, wait_sec=0)
+                self.assertEqual(probe['chunk'], '')  # after beyond the end: no wait, empty chunk, the cursor
+                self.assertGreater(probe['at'], 30000)
+                self.assertTrue(probe['alive'])
+                tail = terms.output_after(term_id, max(0, probe['at'] - 128 * 1024), wait_sec=0)
+                self.assertLessEqual(len(base64.b64decode(tail['chunk'])), 128 * 1024 + 64)
+                self.assertEqual(tail['at'], probe['at'])
+                # the wait parameter reaches the endpoint
+                from editor.api import Context, get_term_output
+                ctx = Context(settings=None, worktrees=None, terms=terms)
+                t0 = time.time()
+                out = get_term_output(ctx, {'id': str(term_id), 'after': str(2**53 - 1), 'wait': '0'})
+                self.assertLess(time.time() - t0, 1)
+                self.assertEqual(out['chunk'], '')
+            finally:
+                terms.close_all()
+
     def test_the_api_endpoints(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder).resolve()
@@ -143,6 +173,78 @@ class TerminalsTest(unittest.TestCase):
             finally:
                 terms.close_all()
 
+    def test_fresh_spawns_are_their_own_and_file_terms_persist_until_killed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            terms = Terminals()
+            try:
+                a = terms.spawn(folder, fresh=True, label='note 1')
+                b = terms.spawn(folder, fresh=True)
+                shared = terms.spawn(folder)
+                self.assertNotEqual(a, b)
+                self.assertNotEqual(a, shared)  # a fresh one is never the worktree's shared terminal
+                self.assertTrue(terms.alive(a))
+                self.assertFalse(terms.alive(9999))
+                # a runbook file's terminal: same (folder, path) -> the same live one
+                t1 = terms.attach_file_term(folder, 'ops.md', label='repo/ops.md')
+                self.assertEqual(terms.attach_file_term(folder, 'ops.md', label='repo/ops.md'), t1)
+                self.assertNotEqual(terms.attach_file_term(folder, 'other.md', label='repo/other.md'), t1)
+                terms.close(t1)
+                self.assertFalse(terms.alive(t1))
+                t3 = terms.attach_file_term(folder, 'ops.md', label='repo/ops.md')  # killed: re-spawned
+                self.assertNotEqual(t3, t1)
+                self.assertIn('note 1', {t.get('label') for t in terms.list()})
+                self.assertIn('repo/ops.md', {t.get('label') for t in terms.list()})
+            finally:
+                terms.close_all()
+
+    def test_note_term_and_file_term_endpoints(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder).resolve()
+            (folder / 'repo').mkdir()
+            import subprocess
+            subprocess.run(['git', 'init', '-q', str(folder / 'repo')], check=True)
+            (folder / 'repo' / 'ops.md').write_text('---\ntype: ops.runbook\n---\n')
+            from editor.db import Store
+            from editor.session import Session
+            terms = Terminals()
+            store = Store(folder / 'lgp7-ide.db')
+            session = Session(store=store)
+            killed = []
+
+            def kill_note_terms(ids, note_ids=()):  # what server.py wires: end the removed notes' terminals
+                killed.extend(ids)
+                for t in ids:
+                    if terms.alive(t):
+                        terms.close(t)
+                for n in note_ids:  # by label too, when the mapping is gone
+                    terms.close_by_label(f'note {n}')
+
+            session.on_notes_removed = kill_note_terms
+            ctx = Context(settings=None, worktrees=Worktrees(folder, 1, frozenset()), session=session, terms=terms)
+            try:
+                note_id = session.add_note({'worktree': 'repo', 'path': '', 'on': 'worktree', 'from_line': None,
+                                              'to_line': None, 'quote': None, 'text': '', 'title': 'rb',
+                                              'steps': [{'text': 's', 'command': 'ls'}]})
+                first = api.put_note_term(ctx, {}, {'worktree': 'repo', 'note_id': note_id})
+                second = api.put_note_term(ctx, {}, {'worktree': 'repo', 'note_id': note_id})
+                self.assertTrue(first['fresh'])
+                self.assertEqual(first['id'], second['id'])  # mapped and alive: the same terminal
+                self.assertFalse(second['fresh'])
+                self.assertEqual(session.note_term(note_id), first['id'])
+                with self.assertRaises(FileNotFoundError):
+                    api.put_note_term(ctx, {}, {'worktree': 'repo', 'note_id': 999})
+                # deleting the note (the UI's path) ends its terminal
+                session.delete_note(note_id)
+                self.assertEqual(killed, [first['id']])
+                self.assertFalse(terms.alive(first['id']))
+                # a runbook file tab's terminal: same path -> the same one, across re-opens
+                f1 = api.put_file_term(ctx, {}, {'worktree': 'repo', 'path': 'ops.md'})
+                self.assertEqual(api.put_file_term(ctx, {}, {'worktree': 'repo', 'path': 'ops.md'})['id'], f1['id'])
+            finally:
+                terms.close_all()
+                store.close()
+
     def test_the_api_list_and_info_endpoints(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder).resolve()
@@ -166,6 +268,149 @@ class TerminalsTest(unittest.TestCase):
                     api.get_term_info(ctx, {'id': str(term_id)})
             finally:
                 terms.close_all()
+
+
+class MarkCaptureTest(unittest.TestCase):
+    """The OSC 133/7771 marks the injected shell hooks emit: split across reads, stripped from the client's
+    stream, valid only with the terminal's nonce; a linked pasted step captures the next command's output."""
+
+    def test_feed_marks_splits_strips_and_validates_the_nonce(self):
+        from editor.term import Terminal, _feed_marks, _parse_mark
+        term = Terminal(1, 0, 0, Path('/'), 80, 24, nonce='abc')
+        clean, events = _feed_marks(term, b'pre\x1b]133;C;ab')  # split mid-mark: carried, not emitted
+        self.assertEqual((clean, events), (b'pre', []))
+        self.assertEqual(term._carry, b'\x1b]133;C;ab')
+        clean, events = _feed_marks(term, b'c\x1b\\mid\x1b]133;D;0;abc\x07post')
+        self.assertEqual(clean, b'midpost')  # the marks are stripped from the client's stream
+        self.assertEqual([(e['kind'], e['payload']) for e in events], [('133', b'C;abc'), ('133', b'D;0;abc')])
+        self.assertEqual(term._carry, b'')
+        # a forged nonce: still stripped from the stream, but no valid event (the parser rejects it)
+        clean, events = _feed_marks(term, b'x\x1b]133;D;0;forged\x07y')
+        self.assertEqual(clean, b'xy')
+        self.assertEqual(len(events), 1)
+        self.assertIsNone(_parse_mark(term, '133', events[0]['payload']))
+        self.assertEqual(_parse_mark(term, '133', b'D;0;abc'), {'mark': 'D', 'arg': '0'})
+        self.assertEqual(_parse_mark(term, '7771', b'lgp7;E;echo a; b;abc')['command'], 'echo a; b')  # ; in the command
+        self.assertIsNone(_parse_mark(term, '133', b'D;0;other'))
+        self.assertIsNone(_parse_mark(term, '7771', b'other;E;x;abc'))
+
+    def test_shell_argv_env_integrates_zsh_and_bash_only(self):
+        from editor.term import SHELL_HOOKS, _shell_argv_env
+        argv, env = _shell_argv_env('/bin/zsh')
+        self.assertEqual((argv, env), (['/bin/zsh'], {'ZDOTDIR': str(SHELL_HOOKS / 'zsh')}))
+        self.assertTrue((SHELL_HOOKS / 'zsh' / '.zshrc').is_file())
+        argv, env = _shell_argv_env('/usr/bin/bash')
+        self.assertEqual(argv[:2], ['/usr/bin/bash', '--rcfile'])
+        self.assertTrue(Path(argv[2]).is_file())
+        self.assertEqual(_shell_argv_env('/bin/fish'), (['/bin/fish'], {}))  # no hooks: paste works, capture doesn't
+
+    def test_bash_hooks_capture_the_linked_steps_output_and_strip_marks(self):
+        from editor.term import SHELL_HOOKS
+        terms = Terminals()
+        done = []
+        terms.on_command = lambda *args: done.append(args)
+        with tempfile.TemporaryDirectory() as folder:
+            rc = SHELL_HOOKS / 'bash' / 'rc'
+            term_id = terms.spawn(Path(folder), command=['bash', '--rcfile', str(rc)])
+            try:
+                terms.link_step(term_id, 'echo hi-123; false', note=7, step=2)
+                terms.write(term_id, b'echo hi-123; false\n')
+                deadline = time.time() + 10
+                while time.time() < deadline and not done:
+                    terms.output_after(term_id, 0, wait_sec=0.5)
+                self.assertTrue(done, 'the command finished but no D mark was captured')
+                got_id, exit_code, text, command, seconds, pending = done[0]
+                self.assertEqual((got_id, exit_code), (term_id, 1))  # false → exit 1
+                self.assertEqual(text.strip(), 'hi-123')  # the echoed command line is not part of the output
+                self.assertEqual(command, 'echo hi-123; false')  # "ran as" — the whole line
+                self.assertEqual((pending['note'], pending['step']), (7, 2))
+                self.assertGreaterEqual(seconds, 0)
+                seen = collected(terms, term_id, b'hi-123')
+                self.assertNotIn(b'\x1b]133', seen)  # the marks never reached the client's stream
+                self.assertNotIn(b'\x1b]7771', seen)
+                # the link is consumed: a later command without a paste captures nothing
+                terms.write(term_id, b'echo again-456\n')
+                deadline = time.time() + 10
+                while time.time() < deadline and len(done) < 2:
+                    terms.output_after(term_id, 0, wait_sec=0.5)
+                self.assertEqual(len(done), 2)
+                self.assertIsNone(done[1][5])  # no pending step this time
+            finally:
+                terms.close_all()
+
+    def test_paste_is_bracketed_and_runs_only_on_enter(self):
+        from editor.term import SHELL_HOOKS
+        terms = Terminals()
+        with tempfile.TemporaryDirectory() as folder:
+            term_id = terms.spawn(Path(folder), command=['bash', '--rcfile', str(SHELL_HOOKS / 'bash' / 'rc')])
+            try:
+                # paste "echo pasted-789" — it lands as one bracketed block, unexecuted
+                terms.paste(term_id, 'echo pasted-789')
+                seen = collected(terms, term_id, b'[200~')  # the PTY echoes the paste sequence (ESC as ^[)
+                self.assertIn(b'^[[200~echo pasted-789^[[201~', seen)  # the PTY echoes ESC as ^[
+                self.assertNotIn(b'pasted-789\r\n', seen.replace(b'[200~echo pasted-789[201~', b''))  # not run yet
+                terms.write(term_id, b'\n')  # the user presses Enter
+                seen = collected(terms, term_id, b'pasted-789\r\n')
+                self.assertIn(b'pasted-789\r\n', seen)
+            finally:
+                terms.close_all()
+
+    def test_api_paste_links_the_step_and_the_result_lands_on_the_note(self):
+        from editor.bus import Bus
+        from editor.db import Store
+        from editor.session import Session
+        from editor.settings import Settings
+        from editor.term import SHELL_HOOKS
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            repo = root / 'repo'
+            repo.mkdir()
+            import subprocess
+            subprocess.run(['git', 'init', '-q', '-b', 'main', str(repo)], check=True)
+            store = Store(root / 't.db')
+            session = Session(store)
+            note_id = session.add_note({'worktree': 'repo', 'path': '', 'on': 'file', 'from_line': None, 'to_line': None,
+                                         'quote': None, 'text': '', 'title': 'rb',
+                                         'steps': [{'text': 'run it', 'command': 'echo captured-xyz'}]})
+            bus = Bus()
+            _, q = bus.subscribe()
+            terms = Terminals(bus=bus)
+            ctx = Context(settings=Settings(root=root, max_depth=1, exclude=frozenset(), directories=(), port=8765,
+                                            max_text_bytes=10000),
+                          worktrees=Worktrees(root, 1, frozenset()), session=session, mcp_token='t', terms=terms, bus=bus)
+            terms.on_command = lambda *args: api.term_command_done(ctx, *args)
+            try:
+                term_id = terms.spawn(repo, command=['bash', '--rcfile', str(SHELL_HOOKS / 'bash' / 'rc')])
+                answer = api.put_term_paste(ctx, {}, {'id': term_id, 'text': 'echo captured-xyz', 'note': note_id, 'step': 1,
+                                                      'values': {'region': 'eu-1'}})
+                self.assertTrue(answer['ok'])
+                terms.write(term_id, b'\n')  # Enter runs the pasted line
+                deadline = time.time() + 10
+                step = None
+                while time.time() < deadline:
+                    terms.output_after(term_id, 0, wait_sec=0.5)
+                    step = session.full_note(note_id)['steps'][0]
+                    if step.get('result'):
+                        break
+                self.assertIn('captured-xyz', step['result'])
+                self.assertTrue(step['result'].startswith('vars: region=eu-1\n'))  # which values the step ran with
+                self.assertTrue(step['done'])  # exit 0 ticks the step
+                event = None
+                deadline = time.time() + 5
+                while time.time() < deadline:  # set_step also posts a notes command; wait for the step_output one
+                    event = q.get(timeout=5)
+                    if event.get('action') == 'step_output':
+                        break
+                self.assertEqual((event['kind'], event['action'], event['note'], event['step'], event['exit']),
+                                 ('command', 'step_output', note_id, 1, 0))
+                self.assertIn('captured-xyz', event['output'])
+                # a paste without a step just pastes
+                api.put_term_paste(ctx, {}, {'id': term_id, 'text': 'echo plain'})
+                with self.assertRaises(ValueError):
+                    api.put_term_paste(ctx, {}, {'id': term_id, 'text': ''})
+            finally:
+                terms.close_all()
+                store.close()
 
 
 if __name__ == '__main__':

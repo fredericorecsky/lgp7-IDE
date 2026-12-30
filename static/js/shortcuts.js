@@ -1,7 +1,8 @@
 // Keyboard shortcuts, from the settings (GET /api/shortcuts): [shortcuts] maps actions to 'Alt+M' style
 // combinations, [worktree_shortcuts] maps combinations to worktree names (they switch the picker). Letters and
 // digits match the physical key (event.code), so Alt+letter works on a Mac. Heard before the editor sees the key;
-// ignored while a dialog is open.
+// ignored while a dialog is open. On X11, AltGr arrives as Ctrl+Alt with the composed character in event.key —
+// that is still an Alt combination (the Ctrl is dropped when nothing matches with it).
 
 import { getShortcuts } from './api.js';
 
@@ -47,19 +48,28 @@ export async function bindShortcuts(actionHandlers, worktreeHandler) {
   window.addEventListener('keydown', (event) => {
     if (document.querySelector('dialog[open]')) return;
     // While typing in a field, the key belongs to the field (the Shortcuts page captures combinations there) —
-    // except the terminal's hidden input textarea: with the terminal focused the shortcuts still run, and the
-    // capture-phase preventDefault/stopPropagation below keeps the key from reaching the shell.
+    // except the terminal's hidden input textarea and the code editor's, where a combination with a hard
+    // modifier (Ctrl/Alt/Meta) still runs: the capture-phase preventDefault/stopPropagation below keeps the key
+    // from reaching the shell or the text. That is what stops a layout's Alt+letter accent (á) from landing in
+    // the code: the browser inserts it only when the keydown was not prevented.
     const field = event.target instanceof Element && event.target.closest('input, select, textarea, [contenteditable]');
-    if (field && !field.classList.contains('xterm-helper-textarea')) return;
-    const combination = pressed(event).toLowerCase();
-    const action = byCombination.get(combination);
+    const hard = event.ctrlKey || event.altKey || event.metaKey;
+    if (field && !field.classList.contains('xterm-helper-textarea') && !(hard && field.closest('.CodeMirror'))) return;
+    let combination = pressed(event).toLowerCase();
+    let action = byCombination.get(combination);
+    let name = byWorktree.get(combination);
+    // AltGr on X11 is Ctrl+Alt: try the same combination without the Ctrl.
+    if (!action && !name && event.ctrlKey && event.altKey) {
+      combination = combination.replace(/^ctrl\+/, '');
+      action = byCombination.get(combination);
+      name = name || byWorktree.get(combination);
+    }
     if (action) {
       event.preventDefault();
       event.stopPropagation();
       handlers[action]();
       return;
     }
-    const name = byWorktree.get(combination);
     if (name && onWorktree) {
       event.preventDefault();
       event.stopPropagation();

@@ -13,7 +13,7 @@ def rows(sections):
     return dict(sections[0]['rows'])
 
 
-@unittest.skipUnless(PYTHON.exists(), 'needs the plugins venv (make plugins-venv)')
+@unittest.skipUnless(PYTHON.exists(), 'needs the plugins environment (uv sync --project plugins)')
 class SqlPluginTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

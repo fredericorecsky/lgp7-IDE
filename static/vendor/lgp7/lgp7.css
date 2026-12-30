@@ -1,0 +1,661 @@
+/* LGP7 dist — built by build-dist.sh from src/css: tokens, base, layout, components, lgp7 */
+/* LGP7 design tokens — the one and only design. Dark (black) by default; <html data-mode="light"> goes
+   white. Rules read tokens, never literal colours. The page sets data-mode from the setting or the OS;
+   the CSS never asks the OS itself. */
+/* Accent: Metro blue #1ba1e2 (the WP7 default theme accent), danger: Metro red #e51400. The guide's
+   full 10-accent Metro palette (p.63): magenta #ff0097, purple #a200ff, teal #00aba9, lime #8cbf26,
+   brown #996600, pink #e671b8, orange #f09609, blue #1ba1e2, red #e51400, green #339933 — available
+   if a context ever needs one; one accent is the rule. */
+:root {
+  /* the LGP7 palette */
+  --lgp-bg: #000; --lgp-fg: #fff; --lgp-dim: #555; --lgp-surface: #1f1f1f; --lgp-field: #fff; --lgp-field-fg: #000;
+  --bg: var(--lgp-bg); --panel: var(--lgp-bg); --fg: var(--lgp-fg); --muted: #a0a0a0; --muted-2: #c8c8c8;
+  --line: #333; --accent: #1ba1e2; --on-accent: #04222e; --danger: #e51400; --radius: 0;
+  --added: #12361f; --removed: #4a1414; --changed: #3a3210;
+  --problem-error: #e51400; --problem-warning: #bf8700;
+  --problem-line-error: #4a1414; --problem-line-warning: #3a3210;
+  /* tab/view state frames */
+  --tab-dirty: #1ba1e2; --tab-idle: #555; --tab-error: #b23c34;
+  /* tree marks (components/tree.js) */
+  --mark-m: #e0b354; --mark-a: #68c58b; --mark-d: #f07878; --mark-u: #8b929a;
+  /* type */
+  --sans: "Selawik", "Segoe UI", "Noto Sans", "DejaVu Sans", "Helvetica Neue", sans-serif;
+  --mono: "Selawik Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text: 14px;
+  --text-lg: 15px;
+  /* space */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 40px;
+  /* shape */
+  --focus: 2px solid var(--accent);
+  color-scheme: dark;
+}
+:root[data-mode="light"] {
+  --lgp-bg: #fff; --lgp-fg: #000; --lgp-dim: #aaa; --lgp-surface: #f2f2f2; --lgp-field: #e8e8e8; --lgp-field-fg: #000;
+  --muted: #6b6b6b; --muted-2: #949494; --line: #ddd;
+  --accent: #0d6e9e; --on-accent: #fff;   /* darker accent in light mode so white on it passes AA */
+  --added: #d9f2de; --removed: #f9dcdc; --changed: #f7efcd;
+  --problem-line-error: #f9dcdc; --problem-line-warning: #f7efcd;
+  --tab-idle: #bbb;
+  --mark-m: #b7791f; --mark-a: #2f855a; --mark-d: #c53030; --mark-u: #6b7178;
+  color-scheme: light;
+}
+/* Base elements. Reads only the tokens in tokens.css — no literal colours. */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: var(--text)/1.45 var(--sans);
+}
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); text-decoration: none; }
+:focus-visible { outline: var(--focus); outline-offset: 1px; }
+::selection { background: var(--accent); color: var(--on-accent); }
+[hidden] { display: none !important; }
+
+/* Small utilities shared by every component. */
+.muted { color: var(--muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.current { color: var(--accent); font-weight: 600; }
+/* Spacer: an empty block that adds vertical rhythm between components; sizes are the token space steps. */
+.spacer { height: var(--space-3); flex: none; }
+.spacer.sm { height: var(--space-2); }
+.spacer.lg { height: var(--space-5); }
+/* The frame: a side panel on the left, the main column on the right; stacked on a narrow screen. */
+body.frame {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+}
+.side {
+  display: flex; flex-direction: column; min-height: 0; height: 100vh;
+  background: var(--panel); border-right: 1px solid var(--line);
+}
+.block { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.block.grow { flex: 1; min-height: 0; overflow: auto; }
+.main { position: relative; display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+
+@media (max-width: 800px) {
+  body.frame { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .side { height: auto; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .main { height: auto; min-height: 55vh; }
+}
+
+/* A stage: the whole window presents one thing (a dialog, a sign-in) — no
+   frame. Use <body class="stage"> on a standalone page. */
+body.stage {
+  height: 100vh; display: flex; align-items: center; justify-content: center;
+}
+body.stage dialog.modal { position: static; margin: 0; }
+/* Components — structural rules reading only the tokens; lgp7.css gives them the look.
+   Vocabulary: button, switch, radio group, check box, drop-down, field, slider, progress bar,
+   auto-complete, list, pivot, tab bar, view, lobby,
+   menu page, sheet, dialog, selection menu, toast, statusline, chat, codeblock, markdown (.md),
+   voidwindo, livetile, [data-copy] copy button. See DESIGN.md. */
+
+/* Controls */
+button, select { font: inherit; color: inherit; }
+button {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 3px 10px; cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.small { padding: 1px 8px; font-size: var(--text-xs); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); padding: 6px 16px; }
+button.primary:hover { filter: brightness(1.08); }
+button.danger { color: #fff; background: var(--danger); border-color: var(--danger); }
+button:disabled { opacity: 0.6; cursor: progress; }
+select {
+  width: 100%; padding: 4px 6px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.field, textarea {
+  width: 100%; padding: 8px 10px; font: var(--text-sm)/1.5 var(--mono); color: var(--fg);
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); resize: vertical;
+}
+.field:focus, textarea:focus { outline: var(--focus); outline-offset: 0; }
+
+/* Section titles open a menu to their right */
+.label {
+  margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.title {
+  border: 0; background: none; padding: 0; font: inherit; color: inherit; letter-spacing: inherit;
+  text-transform: inherit; cursor: pointer;
+}
+.title[aria-haspopup="menu"]::after { content: " ▸"; }
+.title[aria-haspopup="menu"][aria-expanded="true"]::after { content: " ◂"; }
+.title:hover { color: var(--fg); }
+.title .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* A list of items (a side panel's list) */
+.list { list-style: none; margin: 0; padding: 0; font-size: var(--text-sm); }
+.list li { padding: 2px 4px; border-radius: var(--radius); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list li:hover { background: var(--bg); }
+
+/* Selection menu: small, beside the pointer */
+.menu {
+  position: fixed; z-index: 10; min-width: 12em; padding: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+}
+.menu-item {
+  display: flex; gap: 6px; width: 100%; border: 0; border-radius: var(--radius); padding: 4px 8px;
+  background: none; text-align: left; font-size: var(--text-sm);
+}
+.menu-item:hover, .menu-item:focus-visible { background: var(--bg); outline: none; }
+.menu-item .check { width: 1em; color: var(--accent); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+
+/* Menu page: a section title's menu, as a page over the content column */
+.menu-page { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; padding: 32px 40px; background: var(--bg); overflow: auto; }
+.menu-page-header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.menu-page-title { margin: 0; font-size: 20px; font-weight: 600; }
+.menu-page-subtitle { margin: -8px 0 18px; font-size: var(--text-sm); color: var(--muted); }
+.menu-page-body { display: grid; grid-template-columns: minmax(14rem, 28rem) minmax(12rem, 26rem); gap: 40px; align-items: start; }
+.menu-page-items { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.menu-page-items .menu-item { font-size: var(--text-lg); width: auto; }
+.menu-page-items hr { align-self: stretch; border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+.menu-page-about { margin: 0; color: var(--muted); font-size: var(--text); line-height: 1.5; }
+.menu-toggle { gap: 8px; }
+.menu-toggle .switch-text { order: 1; }
+.menu-toggle .menu-toggle-label { order: 2; }
+.menu-toggle .switch-track { order: 0; }
+
+/* Sheet: over the content column, above the menu that opened it */
+.sheet { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 11; display: flex; flex-direction: column; background: var(--bg); }
+.sheet-header { display: flex; align-items: center; gap: 14px; padding: 24px 32px 0; }
+.sheet-content { position: relative; flex: 1; min-height: 0; }
+/* A page of controls */
+.page { flex-direction: column; padding: 24px 32px; overflow: auto; max-width: 48rem; display: flex; }
+
+/* Tab bar and views */
+.tabbar { display: flex; align-items: center; gap: 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; }
+.tab {
+  display: flex; align-items: center; gap: 7px; padding: 7px 12px 7px 8px; border-right: 1px solid var(--line);
+  white-space: nowrap; cursor: pointer; font-size: var(--text-lg); color: var(--muted);
+}
+.tab.active { color: var(--fg); background: var(--bg); }
+.tab .kind { font-size: var(--text-sm); color: var(--muted); }
+.tab .close { border: 0; background: none; padding: 0 3px; font-size: 16px; line-height: 1; color: var(--muted); }
+/* The frame of a tab and its view: while editing unsaved changes, after a pause, or with errors. */
+.tab.dirty, .view.dirty { --frame: var(--tab-dirty); }
+.tab.idle, .view.idle { --frame: var(--tab-idle); }
+.tab.has-errors, .view.has-errors { --frame: var(--tab-error); }
+.tab.dirty, .tab.has-errors { box-shadow: inset 0 0 0 2px var(--frame); color: var(--fg); }
+.view.dirty::after, .view.has-errors::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border: 2px solid var(--frame); pointer-events: none; z-index: 5;
+}
+.views { position: relative; flex: 1; min-height: 0; }
+.view { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; min-width: 0; overflow: auto; }
+
+/* Lobby: the content column with no tab open */
+.lobby {
+  height: 100%; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: center;
+  gap: 32px; padding: 24px; overflow: auto;
+}
+.lobby-main { flex: 4 1 18rem; max-width: 36rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.lobby-main > p { margin: 0; font-size: var(--text-xs); }
+.mode-pivot { display: flex; gap: 14px; font-size: var(--text-xs); color: var(--muted); margin: 0; }
+.mode-pivot [data-view] { cursor: pointer; }
+.mode-pivot [data-view]:hover { text-decoration: underline; }
+.mode-pivot .current { color: var(--fg); font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.info-panel {
+  flex: 3 1 13.5rem; max-width: 27.5rem; min-width: 0; padding-left: 24px;
+  border-left: 1px solid var(--line); font-size: var(--text-sm);
+}
+.info-panel h3 {
+  margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--muted);
+}
+.info-panel h3:first-child { margin-top: 0; }
+.info-panel p, .info-panel ul { margin: 0; }
+.info-panel ul { padding: 0; list-style: none; }
+.info-panel li { display: flex; gap: 8px; padding: 2px 0; }
+.info-panel code { font-family: var(--mono); color: var(--muted); }
+
+/* Statusline (components/statusline.js): a one-unit bar pinned to the bottom — the vim/tmux
+   status line. One line of plain text in the UI font; kinds read tokens, so they follow
+   light/dark mode: .info = accent (something special), .error = danger, .plain = foreground.
+   The toggle triangle appears only when there is multiline detail; the panel above the bar is
+   mono, plain text (pre-wrap), scrollable. */
+.statusline {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+  height: var(--space-4); display: flex; align-items: center; gap: 8px;
+  padding: 0 var(--space-3); background: var(--panel); color: var(--fg);
+  border-top: 1px solid var(--line); font-family: var(--sans); font-size: var(--text-sm);
+}
+.statusline.info .statusline-text { color: var(--accent); }
+.statusline.error .statusline-text { color: var(--danger); }
+.statusline.plain .statusline-text { color: var(--fg); }
+.statusline-toggle { border: 0; background: none; color: inherit; font: inherit; padding: 0 4px; cursor: pointer; }
+.statusline-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusline-panel {
+  position: absolute; bottom: 100%; left: 0; right: 0; max-height: 30vh; overflow: auto;
+  background: var(--panel); border-top: 1px solid var(--line); padding: 6px var(--space-3);
+  font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* Toast: the notification bar across the top, page colours inverted */
+.toast {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: flex; gap: 10px; align-items: baseline;
+  padding: 6px 16px; background: var(--fg); color: var(--bg); font-size: var(--text-sm);
+  transform: translateY(-100%); transition: transform 0.2s ease-out; pointer-events: none;
+}
+.toast.shown { transform: translateY(0); }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* Dialog */
+.modal { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--fg); padding: 18px 20px; }
+.modal::backdrop { background: rgb(0 0 0 / 35%); }
+.modal-small { width: min(30rem, 92vw); }
+.modal-medium { width: min(44rem, 92vw); }
+.modal-large { width: min(60rem, 92vw); }
+.modal-title { margin: 0 0 8px; }
+.modal-message { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.modal-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0; margin: 16px 0 0; }
+
+/* Pivot: a row of text buttons; the current one stands out */
+.pivot { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 16px; }
+.pivot button, .pivot [role="button"] { border: 0; background: none; padding: 0; font-size: var(--text-sm); color: var(--muted); cursor: pointer; }
+.pivot .current { color: var(--fg); font-weight: 600; }
+
+/* Ludicrama: a long horizontal canvas of sections that pans; a huge title stays over the strip. */
+.ludicrama { position: relative; height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.ludicrama-head { position: absolute; z-index: 5; top: var(--space-4); left: var(--space-5); right: var(--space-5); pointer-events: none; }
+.ludicrama-title { margin: 0; }
+.ludicrama-track {
+  display: flex; flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; scrollbar-width: none; cursor: grab;
+}
+.ludicrama-track::-webkit-scrollbar { display: none; }
+.ludicrama-track.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.ludicrama-section {
+  flex: 0 0 82%; min-width: 0; scroll-snap-align: center; overflow: auto;
+  padding: var(--space-5); padding-top: 10rem; display: flex; flex-direction: column;
+}
+.ludicrama-section-title { margin: 0 0 var(--space-3); }
+/* section scrollbars stay hidden until the section is hovered/focused: thin, themed */
+.ludicrama-section { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.ludicrama-section:hover, .ludicrama-section:focus-within { scrollbar-color: var(--line) transparent; }
+.ludicrama-section::-webkit-scrollbar { width: 6px; }
+.ludicrama-section::-webkit-scrollbar-track { background: transparent; }
+.ludicrama-section::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+.ludicrama-section:hover::-webkit-scrollbar-thumb,
+.ludicrama-section:focus-within::-webkit-scrollbar-thumb { background: var(--line); }
+.ludicrama-section::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+/* Doc tabs: a .doc with .doc-tabs switches its <section>s by :target — pure CSS, no JS; pair with a
+   .pivot whose entries link #section-id (createPivot with { value, href }). Without the anchors the
+   first section shows. */
+.doc-tabs section { display: none; scroll-margin-top: var(--space-4); }
+.doc-tabs section:first-of-type { display: block; }
+.doc-tabs:has(section:target) section:not(:target) { display: none; }
+.doc-tabs section:target { display: block; }
+
+/* A document rendered in the page's own type (help pages) */
+.doc { max-width: 52rem; font-size: var(--text); line-height: 1.55; }
+.doc h1 { font-size: 26px; margin: 0 0 12px; }
+.doc h2 { font-size: 18px; margin: 28px 0 8px; }
+.doc h3 { font-size: 15px; margin: 20px 0 6px; }
+.doc p, .doc ul, .doc ol { margin: 0 0 10px; }
+.doc code { font-family: var(--mono); font-size: 0.92em; }
+.doc pre { padding: 8px 10px; overflow: auto; border: 1px solid var(--line); }
+.doc table { border-collapse: collapse; margin: 0 0 12px; font-size: var(--text-sm); }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 4px 12px 4px 0; border-bottom: 1px solid var(--line); }
+
+/* Touch: on coarse pointers (phones/tablets) every control gets a 44px minimum target — the WP7
+   guide's minimum millimeter touch targets — regardless of screen size. */
+@media (pointer: coarse) {
+  button, .list li, .menu-item, .tab, .pivot [role="button"] { min-height: 44px; display: flex; align-items: center; }
+  .mode-pivot [data-view] { display: inline-block; padding: 12px 0; }
+}
+
+/* Switch: the state in words beside a track; the words carry it, the shape repeats it */
+.switch { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; cursor: pointer; }
+.switch-track { position: relative; width: 30px; height: 16px; border-radius: 8px; background: var(--line); transition: background 0.15s; }
+.switch-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--panel); transition: left 0.15s; }
+.switch[aria-checked="true"] .switch-track { background: var(--accent); }
+.switch[aria-checked="true"] .switch-thumb { left: 16px; }
+.switch-text { width: 2em; font-size: var(--text-xs); color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .switch-track, .switch-thumb { transition: none; } }
+
+/* Tree (components/tree.js): files and folders, twisties, change marks. */
+.tree { font-family: var(--mono); font-size: var(--text-sm); }
+.tree-item { display: flex; gap: 6px; align-items: center; padding: 1px 4px; cursor: pointer; white-space: nowrap; }
+.tree-item:hover, .tree-item:focus-visible { color: var(--accent); outline: none; }
+.tree-item.deleted .name { text-decoration: line-through; color: var(--muted); }
+.tree-item.ignored .name { color: var(--muted); font-style: italic; opacity: 0.7; }
+.tree-item .twisty { width: 1em; color: var(--muted); }
+.tree-item .name { overflow: hidden; text-overflow: ellipsis; }
+.tree-children { padding-left: 14px; }
+.mark { margin-left: auto; font-size: 11px; font-weight: 700; }
+.mark.staged { color: var(--mark-a); }
+.mark-M { color: var(--mark-m); } .mark-A { color: var(--mark-a); } .mark-D { color: var(--mark-d); } .mark-U { color: var(--mark-u); }
+
+/* Picker (components/picker.js): crumbs and entries. */
+.picker-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-family: var(--mono); font-size: var(--text-sm); }
+.picker-crumb { border: 0; background: none; padding: 1px 4px; color: var(--accent); }
+.picker-crumb:last-child { color: var(--fg); font-weight: 600; }
+.folders {
+  list-style: none; margin: 8px 0; padding: 4px; height: 14rem; overflow: auto;
+  border: 1px solid var(--line); font-family: var(--mono); font-size: var(--text-sm);
+}
+.folders li { padding: 2px 6px; }
+.folders .folder, .folders .file { cursor: pointer; }
+.folders .folder:hover, .folders .folder:focus-visible, .folders .file:hover, .folders .file:focus-visible { color: var(--accent); outline: none; }
+.folders .picked { background: var(--lgp-surface); box-shadow: inset 2px 0 0 var(--accent); }
+
+/* Chat (components/chat.js): the WP7 messaging window — square bubbles, mine right on the accent,
+   theirs left on the surface, with a composer below. The one place a surface rests on the accent:
+   the original messaging app did exactly this, so chat follows it. */
+.chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-messages { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-4); display: flex; flex-direction: column; gap: 14px; }
+.chat .msg { display: flex; flex-direction: column; max-width: 80%; }
+.chat .msg.mine { align-self: flex-end; align-items: flex-end; }
+.chat .who { color: var(--accent); font-size: 13px; font-weight: 600; }
+.chat .when { color: var(--muted); font-size: 11px; margin-left: 8px; font-family: var(--mono); }
+.chat .bubble { position: relative; background: var(--lgp-surface); padding: 8px 12px; margin-top: 2px; }
+.chat .msg.mine .bubble { background: var(--accent); color: var(--on-accent); }
+/* the tail: a small square rotated 45° (still square — radius is 0 everywhere), same colour as the
+   bubble — pointing down at the bottom-right of yours, up at the top-left of theirs */
+.chat .msg.mine .bubble::after {
+  content: ""; position: absolute; right: 14px; bottom: -4px; width: 10px; height: 10px;
+  background: var(--accent); transform: rotate(45deg);
+}
+.chat .msg:not(.mine) .bubble::before {
+  content: ""; position: absolute; left: 14px; top: -4px; width: 10px; height: 10px;
+  background: var(--lgp-surface); transform: rotate(45deg);
+}
+.chat .text { font-size: 15px; }
+.chat-composer { display: flex; gap: 8px; padding: var(--space-2) var(--space-4) var(--space-4); }
+.chat-composer input { flex: 1; }
+
+/* Markdown inside a chat bubble (components/markdown.js renders .md; images from links included) */
+.chat .md p { margin: 0 0 6px; }
+.chat .md p:last-child { margin-bottom: 0; }
+.chat .md ul { margin: 0 0 6px; padding-left: 18px; }
+.chat .md h1, .chat .md h2, .chat .md h3 { margin: 0 0 6px; font-weight: 600; text-transform: lowercase; }
+.chat .md h1 { font-size: 19px; } .chat .md h2 { font-size: 17px; } .chat .md h3 { font-size: 15px; }
+.chat .md code { font-family: var(--mono); font-size: 0.92em; background: var(--lgp-surface); padding: 0 4px; }
+.chat .msg.mine .md code { background: rgb(0 0 0 / 25%); }
+.chat .md a { text-decoration: underline; }
+.chat .md img { display: block; max-width: 100%; margin: 4px 0; }
+
+/* Codeblock (components/codeblock.js): pre with a copy button top right — the editor's Markdown pages
+   use the same markup contract: div.codeblock > button.copy + pre. */
+.codeblock { position: relative; margin: 6px 0; }
+.codeblock pre { margin: 0; padding: 8px 10px; padding-right: 4.5em; background: var(--lgp-surface); font: 12px/1.5 var(--mono); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.codeblock > .copy { position: absolute; top: 4px; right: 4px; font-size: var(--text-xs); }
+.copy-fallback { position: absolute; top: 0; left: 0; opacity: 0; pointer-events: none; }
+
+/* Radio group (components/radio.js): native radios, square marks, the checked one accent-filled */
+.radio-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.radio { position: relative; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: var(--text-sm); }
+.radio input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.radio-mark { width: 16px; height: 16px; flex: none; border: 2px solid var(--fg); position: relative; }
+.radio input:checked + .radio-mark::after { content: ""; position: absolute; inset: 2px; background: var(--accent); }
+.radio input:focus-visible + .radio-mark { outline: var(--focus); outline-offset: 1px; }
+.radio:hover .radio-mark { border-color: var(--accent); }
+
+/* Check box (components/checkbox.js): same square mark as radio; checked = accent fill,
+   indeterminate = accent dash */
+.checkbox { position: relative; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: var(--text-sm); }
+.checkbox input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.checkbox-mark { width: 16px; height: 16px; flex: none; border: 2px solid var(--fg); position: relative; }
+.checkbox input:checked + .checkbox-mark::after { content: ""; position: absolute; inset: 2px; background: var(--accent); }
+.checkbox input:indeterminate + .checkbox-mark::after { content: ""; position: absolute; left: 2px; right: 2px; top: 5px; height: 2px; background: var(--accent); }
+.checkbox input:focus-visible + .checkbox-mark { outline: var(--focus); outline-offset: 1px; }
+.checkbox:hover .checkbox-mark { border-color: var(--accent); }
+
+/* Slider (components/slider.js): native range themed — thin track, accent fill to the value
+   (--fill, set by the component), square accent thumb */
+.slider { -webkit-appearance: none; appearance: none; width: 12rem; height: 4px; background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line) var(--fill, 0%)); outline-offset: 4px; cursor: pointer; }
+.slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; background: var(--accent); border: 0; border-radius: 0; }
+.slider::-moz-range-thumb { width: 16px; height: 16px; background: var(--accent); border: 0; border-radius: 0; }
+.slider::-moz-range-track { height: 4px; background: var(--line); }
+.slider::-moz-range-progress { height: 4px; background: var(--accent); }
+.slider-row { display: flex; align-items: center; gap: 8px; }
+
+/* Progress bar (components/progress.js): thin track, accent fill; .indeterminate slides a segment */
+.progress { height: 4px; background: var(--line); overflow: hidden; }
+.progress-fill { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+.progress.indeterminate .progress-fill { width: 30%; animation: progress-slide 1.2s ease-in-out infinite; }
+@keyframes progress-slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .progress.indeterminate .progress-fill { animation: none; width: 30%; margin-left: 35%; } .progress-fill { transition: none; } }
+
+/* Auto-complete (components/autocomplete.js): a .field with a datalist; the browser draws the
+   suggestion dropdown, no CSS needed beyond the field itself */
+.autocomplete { display: inline-flex; }
+
+/* Voidwindo: a small window floating over the page (components/voidwindo.js).
+   Flat surface, square, one-line border; the title bar is the drag handle, the buttons
+   in it are text like every button outside a dialog. The layer never blocks the page
+   (pointer-events: none); windows re-enable it. Without JS a window is in flow and the
+   layer stacks windows top-down; with JS each window gets .positioned + inline left/top
+   and can be dragged. */
+.voidwindo-layer {
+  position: fixed; inset: 0; z-index: 20; pointer-events: none;
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3); box-sizing: border-box; overflow: hidden;
+}
+.voidwindo {
+  pointer-events: auto; position: relative;
+  min-width: 16rem; max-width: 22rem;
+  background: var(--panel); color: var(--fg);
+  border: 1px solid var(--line); padding: 6px 10px;
+}
+.voidwindo.positioned { position: absolute; }
+.voidwindo-title {
+  display: flex; align-items: center; gap: var(--space-2);
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.voidwindo-title:active { cursor: grabbing; }
+.voidwindo-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono); font-size: var(--text-xs); color: var(--muted);
+}
+.voidwindo-btns { margin-left: auto; display: flex; gap: var(--space-2); }
+.voidwindo-btns button { font-size: var(--text-sm); }
+.voidwindo-body { margin-top: 4px; font-size: var(--text-lg); font-weight: 600; }
+@media (pointer: coarse) {
+  .voidwindo-btns button, .voidwindo-close { min-height: 44px; min-width: 44px; }
+}
+
+/* Livetiles (components/livetile.js): Metro flip livetiles. The WHOLE plate turns — both faces carry
+   the livetile color (--livetile-bg), so the flip is the entire livetile, not just its text. Colors
+   are the MUTED variants of the 10-color Metro palette from tokens.css (desaturated +
+   darkened, not bright), class c1..c10; the app may declare one per livetile, otherwise pick
+   one randomly. --livetile-fg is white on every variant (WCAG AA >= 4.5). Square corners, no
+   border. Sizes: .livetile = small square, .livetile.wide = double rectangle. The front face font
+   is always the Segoe/Open stack; the back face (raw line + date) uses the mono stack.
+   The server renders both faces; livetile.js only turns the plate. */
+.livetiles {
+  display: flex; flex-wrap: wrap; gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-3);
+}
+.livetile {
+  position: relative; width: 7rem; height: 7rem; perspective: 40rem;
+  --livetile-bg: #44738a; --livetile-fg: #fff;  /* default: muted metro blue */
+}
+.livetile.wide { width: calc(14rem + var(--space-2)); }
+/* muted Metro palette (tokens.css wheel, desaturated+darkened); white text passes AA on all */
+.livetile.c1  { --livetile-bg: #44738a; }  /* blue    */
+.livetile.c2  { --livetile-bg: #577b57; }  /* green   */
+.livetile.c3  { --livetile-bg: #964d46; }  /* red     */
+.livetile.c4  { --livetile-bg: #8e6f3e; }  /* orange  */
+.livetile.c5  { --livetile-bg: #9f467a; }  /* magenta */
+.livetile.c6  { --livetile-bg: #7e469f; }  /* purple  */
+.livetile.c7  { --livetile-bg: #3a7676; }  /* teal    */
+.livetile.c8  { --livetile-bg: #6c7d48; }  /* lime    */
+.livetile.c9  { --livetile-bg: #7b6946; }  /* brown   */
+.livetile.c10 { --livetile-bg: #8b627b; }  /* pink    */
+/* the flip: .livetile-inner turns 180deg between the two faces (front/back) */
+.livetile-inner {
+  position: absolute; inset: 0;
+  transform-style: preserve-3d;
+  transition: transform .6s;
+}
+.livetile.flipped .livetile-inner { transform: rotateY(180deg); }
+@media (prefers-reduced-motion: reduce) { .livetile-inner { transition: none; } }
+.livetile-face {
+  position: absolute; inset: 0;
+  background: var(--livetile-bg); color: var(--livetile-fg);  /* the plate color lives on the faces */
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end;
+  gap: 2px; padding: var(--space-2); overflow: hidden;
+}
+.livetile-front { font-family: "Segoe UI Open", "Segoe UI", "Open Sans", var(--sans); }
+.livetile-back { transform: rotateY(180deg); justify-content: flex-start; font-family: var(--mono); }
+
+/* the front face is a button: value big at the bottom-left */
+.livetile-main {
+  width: 100%; height: 100%;
+  color: var(--livetile-fg); text-align: left; text-transform: none; font-weight: 400;
+}
+.livetile-main:hover, .livetile-main:focus-visible { color: var(--livetile-fg); text-decoration: none; background: rgb(0 0 0 / 14%); }
+.livetile-value { font-size: var(--text-lg); font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.livetile-name { font-size: var(--text-xs); opacity: .85; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.livetile-date { font-size: var(--text-xs); opacity: .7; }
+/* the close (×) control, top-right, revealed on hover/focus, above the flipping faces */
+.livetile-close {
+  position: absolute; top: 0; right: 0; z-index: 2; display: none;
+  color: var(--livetile-fg); font-size: var(--text-sm); padding: 2px 7px; line-height: 1.4;
+}
+.livetile:hover .livetile-close, .livetile:focus-within .livetile-close { display: block; }
+.livetile-close:hover, .livetile-close:focus-visible { color: var(--livetile-fg); background: rgb(0 0 0 / 30%); text-decoration: none; }
+@media (pointer: coarse) {
+  .livetile-close { display: block; min-width: 44px; min-height: 44px; }
+}
+/* an edit form replacing the livetile in place keeps its color */
+form.livetile { padding: var(--space-2); background: var(--livetile-bg); color: var(--livetile-fg); }
+form.livetile .field-row .field { background: rgb(0 0 0 / 25%); color: var(--livetile-fg); }
+form.livetile .field-row .field::placeholder { color: rgb(255 255 255 / 60%); }
+/* The LGP7 look (Metro) — the one design, always on. Tokens live in tokens.css (dark by default,
+   <html data-mode="light"> for white). Square corners, no shadows, no gradients: typography carries
+   the hierarchy, one accent (#1ba1e2) used only for attention. This file only restyles components;
+   it never changes the markup or the behaviour. */
+
+body { background: var(--lgp-bg); color: var(--lgp-fg); font-weight: 300; }
+* { border-radius: 0 !important; }
+
+/* Type carries the hierarchy: section titles, tabs, dialog titles — large, thin, lowercase. */
+.label { font-size: 24px; font-weight: 300; text-transform: lowercase; letter-spacing: -0.5px; color: var(--lgp-fg); }
+.label .muted { font-size: 13px; font-weight: 300; letter-spacing: 0; color: var(--muted); }
+.title { color: var(--lgp-fg); border: 0; background: transparent; padding: 0; }
+.tabbar { background: var(--lgp-bg); border: 0; }
+.tab { background: transparent; color: var(--lgp-dim); font-size: 18px; font-weight: 300; text-transform: lowercase; border: 0; }
+.tab.active { color: var(--lgp-fg); }
+.list li:hover { background: transparent; color: var(--accent); }
+
+/* Outside dialogs a button is text: lowercase, no border, the page's colour; the accent only under the
+   pointer. Bordered buttons live in dialogs only, all alike; the accent fills one under the pointer, red a
+   dangerous one. */
+button { background: transparent; color: var(--lgp-fg); border: 0; padding: 2px 0; text-transform: lowercase; font-weight: 300; }
+button.primary { background: transparent; border: 0; color: var(--lgp-fg); padding: 2px 0; }
+button:hover { background: transparent; color: var(--accent); filter: none; text-decoration: underline; }
+button:focus-visible { color: var(--accent); text-decoration: underline; }
+.modal button,
+.modal button.primary { background: transparent; border: 2px solid var(--lgp-fg); color: var(--lgp-fg); padding: 4px 18px; font-weight: 400; }
+.modal button:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); text-decoration: none; }
+.modal button.danger:hover { background: #e51400; border-color: #e51400; color: #fff; }
+
+/* Dialogs and the selection menu: flat surface, square. */
+.modal,
+.menu { background: var(--lgp-surface); color: var(--lgp-fg); border: 0; box-shadow: none; }
+.modal::backdrop { background: rgb(0 0 0 / 60%); }
+.modal-title { font-size: 32px; font-weight: 300; text-transform: lowercase; }
+.modal-message { font-size: 15px; font-weight: 300; line-height: 1.5; margin-bottom: 12px; }
+.modal .field { font-family: var(--sans); font-size: 15px; font-weight: 300; padding: 6px 8px; }
+
+/* Form controls match the page: outlined like a dialog button. */
+select {
+  background: var(--lgp-bg); color: var(--lgp-fg); border: 2px solid var(--lgp-fg);
+  font-family: var(--sans); font-weight: 300; padding: 4px 6px;
+}
+select:hover { border-color: var(--accent); }
+@supports (appearance: base-select) {
+  select { appearance: base-select; }
+  select::picker(select) { background: var(--lgp-surface); color: var(--lgp-fg); border: 2px solid var(--lgp-fg); box-shadow: none; padding: 4px 0; }
+  option::checkmark { display: none; }
+}
+option { background: transparent; color: var(--lgp-fg); padding: 5px 12px; font-family: var(--sans); font-weight: 300; }
+option:hover, option:focus-visible { background: var(--accent); color: var(--on-accent); outline: 0; }
+option:checked { color: var(--accent); }
+.field, textarea { background: var(--lgp-field); color: var(--lgp-field-fg); border: 0; }
+
+/* A title's menu as a page (panorama-like): the name huge and thin, the items in the action list's type. */
+.menu-page { background: var(--lgp-bg); padding: 24px 40px; }
+.menu-page-title { font-size: 56px; font-weight: 300; letter-spacing: -1.5px; text-transform: lowercase; margin: 0 0 20px; color: var(--lgp-fg); }
+.menu-page-subtitle { margin: -14px 0 22px; font-size: 15px; font-weight: 300; color: var(--muted); }
+.sheet { background: var(--lgp-bg); }
+.sheet-header { padding: 20px 40px 0; }
+.sheet-back { font-size: 26px; font-weight: 300; }
+.menu-page-items .menu-item {
+  font-size: 26px; font-weight: 300; letter-spacing: -0.3px; padding: 0; line-height: 1.35;
+  background: transparent; text-transform: lowercase;
+}
+.menu-page-items .menu-item:hover,
+.menu-page-items .menu-item:focus-visible { color: var(--accent); background: transparent; }
+.menu-page-items .menu-item .check { color: var(--accent); width: 1.1em; }
+.menu-page-items hr { border: 0; margin: 10px 0; }
+.menu-page-about { font-size: 20px; font-weight: 300; color: var(--muted); padding-top: 6px; }
+.page .label { font-size: 56px; letter-spacing: -1.5px; margin-bottom: 20px; }
+
+/* Lobby: a vertical list of lowercase entries; the pivot a pair of thin words. */
+.lobby-main { align-items: flex-start; }
+.actions { flex-direction: column; align-items: flex-start; gap: 2px; }
+.actions button { font-size: 26px; font-weight: 300; letter-spacing: -0.3px; padding: 0; line-height: 1.35; }
+.actions button:hover { color: var(--accent); }
+.lobby-main > .mode-pivot { font-size: 18px; font-weight: 300; gap: 18px; color: var(--lgp-dim); margin-bottom: 6px; }
+.mode-pivot .current { color: var(--lgp-fg); font-weight: 300; }
+.lobby-main > p { font-size: 13px; }
+.info-panel { border-left: 0; }
+.info-panel h3 { font-size: 18px; font-weight: 300; letter-spacing: 0; text-transform: lowercase; color: var(--accent); }
+
+/* Pivot row: thin words, the current one in the text colour. */
+.pivot { gap: 4px 22px; margin-bottom: 12px; }
+.pivot button, .pivot [role="button"], .pivot a { font-size: 22px; font-weight: 300; color: var(--lgp-dim); text-transform: lowercase; }
+.pivot .current { color: var(--lgp-fg); font-weight: 300; }
+.pivot button:hover, .pivot [role="button"]:hover, .pivot a:hover { color: var(--accent); }
+
+/* The ludicrama — the panorama, parodied: a huge thin lowercase title over a full-bleed strip of
+   sections; the title is plain text in the page colour and never animates its size. */
+.ludicrama { background: var(--lgp-bg); }
+.ludicrama-title { font-size: 96px; font-weight: 300; letter-spacing: -2.5px; text-transform: lowercase; color: var(--lgp-fg); }
+.ludicrama-section-title { font-size: 28px; font-weight: 300; letter-spacing: -0.4px; text-transform: lowercase; color: var(--accent); }
+
+/* Documents (help pages): thin lowercase headings, accent h3, code with a left rule. */
+.doc { font-size: 15px; font-weight: 300; }
+.doc h1 { font-size: 48px; font-weight: 300; letter-spacing: -1.2px; text-transform: lowercase; }
+.doc h2 { font-size: 28px; font-weight: 300; letter-spacing: -0.4px; text-transform: lowercase; }
+.doc h3 { font-size: 19px; font-weight: 300; text-transform: lowercase; color: var(--accent); }
+.doc strong { font-weight: 600; }
+.doc pre { border: 0; border-left: 2px solid var(--lgp-dim); padding: 0 0 0 14px; }
+.doc th { font-weight: 400; color: var(--muted); }
+
+/* Toast: the accent bar across the top, lowercase. */
+.toast { padding: 8px 40px; font-size: 15px; font-weight: 300; text-transform: lowercase; }
+.toast strong { font-weight: 600; }
+
+/* The switch, Metro style: "on"/"off" in words, then a square track outlined in the text colour; on, the track
+   fills with the accent and a solid thumb sits at its end. */
+.switch { gap: 10px; flex-direction: row-reverse; padding: 0; }
+.switch-text { width: 1.8em; font-size: 15px; font-weight: 300; color: var(--lgp-fg); text-align: left; }
+.switch-track { width: 46px; height: 20px; background: transparent; border: 2px solid var(--lgp-fg); box-sizing: border-box; }
+.switch-thumb { top: -4px; left: -2px; width: 12px; height: 24px; background: var(--lgp-fg); }
+.switch[aria-checked="true"] .switch-track { background: var(--accent); background-clip: content-box; padding: 2px; }
+.switch[aria-checked="true"] .switch-thumb { left: 32px; }
+.switch:hover .switch-track { border-color: var(--accent); }
+.menu-page-items .menu-toggle { gap: 12px; align-items: center; flex-direction: row; }
+.menu-page-items .menu-toggle .switch-text { order: 0; font-size: 15px; width: 1.8em; }
+.menu-page-items .menu-toggle .switch-track { order: 1; }
+.menu-page-items .menu-toggle .menu-toggle-label { order: 2; font-size: 26px; font-weight: 300; }

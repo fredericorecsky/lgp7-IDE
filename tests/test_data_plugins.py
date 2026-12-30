@@ -114,7 +114,7 @@ class DataPluginsTest(unittest.TestCase):
         self.assertTrue(found['Set'].startswith('current: MISMATCH'))
         self.assertEqual(found['current.crt.modulus'], 'matches')
 
-    @unittest.skipUnless(PLUGINS_PYTHON.exists(), 'needs the plugins venv (make plugins-venv)')
+    @unittest.skipUnless(PLUGINS_PYTHON.exists(), 'needs the plugins environment (uv sync --project plugins)')
     def test_yaml_lint(self):
         plugins = Plugins(['yaml_lint'], {'yaml_lint': {'python': str(PLUGINS_PYTHON)}}, 20, lambda file: None, folder=PLUGINS_DIR)
         path = self.folder / 'w.yml'

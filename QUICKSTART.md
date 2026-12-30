@@ -1,7 +1,7 @@
 # LGP7 IDE — quickstart
 
 From nothing to LGP7 IDE open in the browser. Needs Python 3.11 or newer, [uv](https://docs.astral.sh/uv/),
-git and make, on macOS or Linux (Windows untested; under WSL as on Linux).
+git, on macOS or Linux (Windows untested; under WSL as on Linux).
 
 ## 1. Get it and install
 
@@ -22,16 +22,15 @@ cd editor
 Then, either way:
 
 ```
-make check-requirements   # what this machine has and what is missing, for the editor and each plugin; changes nothing
-make venv                 # creates .venv and installs the one dependency, hash-checked
+./lgp7 check              # what this machine has and what is missing, for the editor and each plugin; changes nothing
 ```
 
-`make check-requirements` lists every requirement as `ok`, `missing` (the editor needs it), `warn` (an enabled plugin
+`./lgp7 check` lists every requirement as `ok`, `missing` (the editor needs it), `warn` (an enabled plugin
 is short of something) or `off` (a plugin not enabled), each with what to do. Run it again any time.
 
 ## 2. Point it at your work
 
-Nothing to write by hand: on the first `make run` there is no `settings.user.toml` yet, and the page says so. It
+Nothing to write by hand: on the first `./lgp7 start` there is no `settings.user.toml` yet, and the page says so. It
 asks for the folder that holds your git checkouts (browse from your home folder, or type a path and press Enter),
 then writes `settings.user.toml` with it:
 
@@ -53,7 +52,7 @@ port = 8765                    # pick another if something already uses it
 ## 3. Run
 
 ```
-make run                  # starts the editor in the background and opens it in the browser
+./lgp7 start              # uv creates .venv from uv.lock on the first run; then the window opens
 ```
 
 What opens: with Chromium or Chrome installed, the editor as one window of its own (`--app`), running on a
@@ -62,16 +61,17 @@ storage or extensions shared with your main browser, nothing of the profile in t
 default browser. Either way the URL is `http://127.0.0.1:8765` (the port from the settings). The first time, a
 **Welcome** dialog says no settings were found and asks for the folder of your git checkouts (step 2); after that,
 the editor opens on its worktrees: the worktree picker and file tree on the left, the action screen on the right.
-`make serve` (or `NO_BROWSER=1 make run`) starts it without opening any browser — for using it from another
+`./lgp7 start --no-open` starts it without opening any browser — for using it from another
 machine over the network, open the printed URL (http://<this machine's address>:8765) there. Then:
 
 ```
-make status               # running or not
-make logs                 # follow its log (editor.log)
-make stop                 # stop it
+./lgp7 status             # running or not (names both commits when the code on disk changed: ./lgp7 restart)
+./lgp7 logs               # follow its log (editor.log)
+./lgp7 stop               # stop it
+./lgp7 toggle             # one command for a key or launcher: stop, else start and open
 ```
 
-A change in `settings.toml` or `settings.user.toml` needs `make stop && make run`. Deleting `settings.user.toml`
+A change in `settings.toml` or `settings.user.toml` needs `./lgp7 restart`. Deleting `settings.user.toml`
 brings the first-run question back.
 
 ## 4. First steps in the browser
@@ -87,10 +87,11 @@ brings the first-run question back.
 Most plugins are on by default. Five need setting up (see `settings.toml`, `[plugins]`):
 
 ```
-make plugins-venv         # ruff, pglast (sql), yamllint, in .venv-plugins, hash-checked
+uv sync --project plugins --locked    # ruff, pglast (sql), yamllint, in plugins/.venv, hash-checked
 ```
 
-Then add them to `settings.user.toml` and restart:
+Then add them to `settings.user.toml` and restart (`./lgp7 restart`). The plugins pick up `plugins/.venv`
+automatically; the paths below are only for a custom Python:
 
 ```toml
 [plugins]
@@ -101,13 +102,13 @@ enabled = [
 ]
 
 [plugins.ruff]
-binary = ".venv-plugins/bin/ruff"
+binary = "plugins/.venv/bin/ruff"
 
 [plugins.sql]
-python = ".venv-plugins/bin/python"
+python = "plugins/.venv/bin/python"
 
 [plugins.yaml_lint]
-python = ".venv-plugins/bin/python"
+python = "plugins/.venv/bin/python"
 ```
 
 `dependencies` (PyPI lookups) and `github` (needs `gh`) go in the same list when wanted.
@@ -127,6 +128,7 @@ Put it where your MCP client keeps its servers, then reconnect the client. `make
 |---|---|---|
 | `settings.toml` | defaults, commented | yes |
 | `settings.user.toml` | your values | no (ignored) |
+| `plugins_user/` | your own plugins (`<name>.py`, listed in `enabled`) | no (ignored) |
 | `local.mk` | Makefile values for this machine (venv places) | no (ignored) |
 | `.mcp-token` | the MCP token | no (ignored) |
 | `editor.log`, `.editor.pid` | the running editor's log and process id | no (ignored) |

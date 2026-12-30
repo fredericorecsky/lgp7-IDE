@@ -5,7 +5,7 @@
 - Python standard library behind the page; the editor's one dependency is `markdown`. A new dependency needs a
   reason it cannot be avoided.
 - Vanilla JavaScript modules in the page, no framework, no build step. Third-party code is vendored and checked
-  (`make vendor`, `make vendor-check`), never loaded from the internet.
+  (`python -m editor.vendor`, `--check`), never loaded from the internet.
 - Small modules with one job each. The layers and their rules: [GUIDELINES.md](GUIDELINES.md); the HTTP API's
   contract: the docstring of `editor/api.py`.
 - Security rules come first: see [SECURITY.md](SECURITY.md). A change that weakens one is not taken.

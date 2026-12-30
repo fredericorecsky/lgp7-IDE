@@ -1,13 +1,14 @@
-// Appearance: the page's skin, the editor's colour theme for light and for dark mode (the page follows the OS), the fonts.
-// The server keeps the values in the settings ([appearance], written to settings.user.toml) and lists the choices.
+// Appearance: the editor's colour theme for light and for dark mode (the page follows the OS), the fonts.
+// The page's look is the LGP7 design (vendored lgp7.css), always on. The server keeps the values in the settings
+// ([appearance], written to settings.user.toml) and lists the choices.
 // Every editor registers here; a change of value or of OS mode applies to the open ones at once.
 
 import { getAppearance, setAppearance } from './api.js';
-import { element } from './dom.js';
+import { element, setNotificationsOn } from '/static/vendor/lgp7/js/index.js';
 
 const LABELS = {
-  skin: 'Skin',
   mode: 'Light or dark',
+  accent: 'Accent colour',
   notifications: 'Notifications',
   files_notice: 'Files view notification',
   preview_side: 'Preview side (split view)',
@@ -17,14 +18,30 @@ const LABELS = {
   code_font_size: 'Code font size',
   panel_font: 'Left panel font',
   panel_font_size: 'Left panel font size',
+  window_scale: 'Window scale (Linux app window)',
 };
 
 // A font choice as CSS: a named font with the monospace stack behind it, or the interface's own (Selawik is it).
 const fontStack = (name) => (name === 'System UI' || name === 'Selawik' ? 'var(--sans)' : `"${name}", var(--mono)`);
 
+// The accent choices as CSS: the Windows Phone 7 accent palette, [accent, on-accent]. The light accents (blue,
+// lime) keep the dark on-accent the design uses; the rest take white.
+const ACCENT_COLORS = {
+  blue: ['#1ba1e2', '#04222e'],
+  brown: ['#a05000', '#ffffff'],
+  green: ['#339933', '#ffffff'],
+  lime: ['#a2c139', '#04222e'],
+  magenta: ['#d80073', '#ffffff'],
+  orange: ['#f09609', '#04222e'],
+  pink: ['#ff0097', '#ffffff'],
+  purple: ['#a200ff', '#ffffff'],
+  red: ['#e51400', '#ffffff'],
+  teal: ['#00aba9', '#ffffff'],
+};
+
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const editors = new Set();
-let values = { skin: 'ludicrous', mode: 'auto', theme_light: 'ludicrous-light', theme_dark: 'ludicrous' };
+let values = { mode: 'auto', accent: 'blue', diff_info: 'on', theme_light: 'ludicrous-light', theme_dark: 'ludicrous' };
 let choices = {};
 let labels = {};
 
@@ -39,14 +56,12 @@ function applyMode() {
 try { values.mode = localStorage.getItem('mode') || 'auto'; } catch { /* auto */ }
 applyMode();
 
-// Whether the notification bar shows (Appearance → Notifications).
-export const notificationsOn = () => values.notifications !== 'off';
 // Whether switching the files view says so (Files menu toggle, or Appearance).
 export const filesNoticeOn = () => values.files_notice !== 'off';
-// Whether a changed file's tab also cycles to the file's info view (Worktree → Behaviours); off until the
+// Whether a changed file's tab also cycles to the file's info view (Worktree → Settings → behaviours); off until the
 // setting says on.
 export const diffInfoOn = () => values.diff_info === 'on';
-// Set one value from another page (Worktree → Behaviours); the getters and the open editors follow at once.
+// Set one value from another page (Worktree → Settings → behaviours); the getters and the open editors follow at once.
 export async function setAppearanceKey(key, value) {
   ({ values } = await setAppearance({ [key]: value }));
   apply();
@@ -65,10 +80,12 @@ export const currentTheme = () => (isDark() ? values.theme_dark : values.theme_l
 // Font on :root (the CSS reads it), theme on the open editors; closed editors are dropped.
 function apply() {
   applyMode();
-  if (!values.skin || values.skin === 'none') delete document.documentElement.dataset.skin;
-  else document.documentElement.dataset.skin = values.skin;
+  setNotificationsOn(values.notifications !== 'off');
   document.documentElement.dataset.previewSide = previewSide();
   const root = document.documentElement.style;
+  const accent = ACCENT_COLORS[values.accent] ?? ACCENT_COLORS.blue;
+  root.setProperty('--accent', accent[0]);
+  root.setProperty('--on-accent', accent[1]);
   if (values.code_font) root.setProperty('--code-font', fontStack(values.code_font));
   if (values.code_font_size) root.setProperty('--code-font-size', `${values.code_font_size}px`);
   if (values.panel_font) root.setProperty('--panel-font', fontStack(values.panel_font));
@@ -116,7 +133,8 @@ function picker(key) {
   return element('label', { class: 'appearance-row' }, element('span', { text: LABELS[key] }), select);
 }
 
-// Worktree → Appearance, a page in a tab: one row per choice, each change saved and applied at once.
+// Worktree → Settings → appearance, one section of the page: one row per choice, each change saved and applied
+// at once.
 export async function appearanceRows() {
   await loadAppearance();
   return Object.keys(LABELS).filter((key) => choices[key]).map(picker);

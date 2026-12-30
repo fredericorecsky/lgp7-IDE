@@ -10,7 +10,7 @@ from tests import PLUGINS_VENV
 RUFF = PLUGINS_VENV / 'bin' / 'ruff'
 
 
-@unittest.skipUnless(RUFF.exists(), 'needs the plugins venv (make plugins-venv)')
+@unittest.skipUnless(RUFF.exists(), 'needs the plugins environment (uv sync --project plugins)')
 class RuffPluginTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -22,7 +22,7 @@ class RuffPluginTest(unittest.TestCase):
         (self.top / 'pkg' / 'm.py').write_text('import os, sys\n')
         run('add', '.')
         run('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'first')
-        self.plugins = self.make({'binary': str(RUFF)})
+        self.plugins = self.make({})  # no binary set: the plugins environment's ruff (plugins/.venv) is the fallback
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -46,7 +46,7 @@ class RuffPluginTest(unittest.TestCase):
         self.assertEqual(sorted({p['message'][:4] for p in everything}), ['B006', 'E401', 'F401'])
         info = dict(self.plugins.file_info(self.file())[0]['rows'])
         self.assertEqual(info['Configuration'], 'pyproject.toml')
-        self.assertTrue(info['Ruff'].startswith('0.') and 'plugins venv' in info['Ruff'])
+        self.assertTrue(info['Ruff'].startswith('0.') and 'plugins environment' in info['Ruff'])
         self.assertFalse((self.top / '.ruff_cache').exists())
 
     def test_fix_only_what_touches_the_selection(self):

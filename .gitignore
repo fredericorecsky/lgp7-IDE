@@ -5,9 +5,9 @@ editor.log
 .mcp-token
 settings.user.toml
 lgp7-ide.db
-local.mk
 .venv/
-.venv-plugins/
+plugins/.venv/
 lgp7-ide-*.tar.gz
 .dist-staging/
 /note.txt
+/plugins_user/

@@ -89,6 +89,29 @@ class GitTest(unittest.TestCase):
         changes = {change['path'] for change in git.changes(self.repo)}
         self.assertEqual(changes, {'new file.txt'})
 
+    def test_rm_ignore_and_mv_one_file(self):
+        run = lambda *args: subprocess.run(['git', '-C', str(self.repo), *args], check=True, capture_output=True)  # noqa: E731
+        # rm: a tracked file leaves the index and the disk; an untracked one is just unlinked
+        git.rm(self.repo, 'dir/kept.txt')
+        self.assertFalse((self.repo / 'dir' / 'kept.txt').exists())
+        self.assertNotIn('dir/kept.txt', run('ls-files').stdout.decode())
+        git.rm(self.repo, 'new file.txt')
+        self.assertFalse((self.repo / 'new file.txt').exists())
+        # ignore: appended once, as /path; a second call adds nothing
+        self.assertTrue(git.ignore(self.repo, 'new file.txt'))
+        self.assertFalse(git.ignore(self.repo, 'new file.txt'))
+        self.assertIn('/new file.txt', (self.repo / '.gitignore').read_text().splitlines())
+        run('check-ignore', '-q', '--', 'new file.txt')  # exits 0 only when the path is ignored
+        # mv: untracked file moves on disk only; a tracked one moves in the index too
+        (self.repo / 'untracked.txt').write_text('u\n')
+        git.mv(self.repo, 'untracked.txt', 'dir/moved.txt')
+        self.assertTrue((self.repo / 'dir' / 'moved.txt').exists())
+        (self.repo / 'tracked.txt').write_text('t\n')
+        run('add', 'tracked.txt')
+        git.mv(self.repo, 'tracked.txt', 'dir/tracked.txt')
+        self.assertIn('dir/tracked.txt', run('ls-files').stdout.decode())
+        self.assertTrue((self.repo / 'dir' / 'tracked.txt').exists())
+
     def test_a_repository_without_commits(self):
         empty = Path(self.tmp.name) / 'empty'
         subprocess.run(['git', 'init', '-q', '-b', 'trunk', str(empty)], check=True)

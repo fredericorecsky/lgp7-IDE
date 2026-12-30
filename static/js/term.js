@@ -1,11 +1,13 @@
 // A terminal tab: xterm.js (vendored, loaded on first use) in the view. Input goes to the server as base64 PUTs,
-// output comes back on a long poll (the same pattern as commands) and is written to xterm; resize follows the
+// output arrives on the page's ONE SSE stream (events.js — a long poll per terminal would exhaust the browser's
+// six HTTP/1.1 connections per host and stall every other request) and is written to xterm; resize follows the
 // view's size with the fit addon plus a TIOCSWINSZ PUT. Closing the tab only detaches: the shell keeps running
 // (onClose below), and the only way to end it is the Terminals page. A click on the active tab cycles to an Info
 // view of the connection (id, pid, cwd, size, environment, machine) and back.
 
-import { element } from './dom.js';
+import { element } from '/static/vendor/lgp7/js/index.js';
 import { termInfo, termInput, termOutput, termResize } from './api.js';
+import { onTerm } from './events.js';
 import { infoView } from './views.js';
 
 let xtermPromise = null;
@@ -76,30 +78,58 @@ export async function termView(id) {
     termInput(id, btoa(String.fromCharCode(...bytes))).catch(() => {});
   });
 
+  // Output arrives on the page's one SSE stream (events.js); this view just registers for its terminal. `after` is
+  // this view's cursor into the terminal's buffer: an event's `at` minus its chunk length must equal it, else
+  // a chunk was dropped on the stream and the gap is resynced with the per-terminal endpoint.
   let after = 0;
-  let running = true;
+  let done = false;
   const decoder = new TextDecoder();
-  async function poll() {
-    while (running) {
-      try {
-        const out = await termOutput(id, after);
-        after = out.at;
-        if (out.chunk) term.write(decoder.decode(Uint8Array.from(atob(out.chunk), (c) => c.charCodeAt(0)), { stream: true }));
-        if (!out.alive) {
-          running = false;
-          term.write('\r\n\x1b[2m[process exited]\x1b[0m\r\n');
-        }
-      } catch (error) {
-        if (error.status === 404 || error.status === 400) {
-          running = false;
-          term.write('\r\n\x1b[2m[terminal is gone — the editor restarted]\x1b[0m\r\n');
-        } else {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-      }
+  const writeChunk = (b64) => {
+    if (b64) term.write(decoder.decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), { stream: true }));
+  };
+  const exited = () => {
+    if (done) return;
+    done = true;
+    off();
+    term.write('\r\n\x1b[2m[process exited]\x1b[0m\r\n');
+  };
+  const gone = () => {
+    if (done) return;
+    done = true;
+    off();
+    term.write('\r\n\x1b[2m[terminal is gone — the editor restarted]\x1b[0m\r\n');
+  };
+  const resync = () => {  // the terminal's buffer, from our cursor, via the per-terminal endpoint
+    termOutput(id, after)
+      .then((out) => { if (out.at >= after) { after = out.at; writeChunk(out.chunk); } if (!out.alive) exited(); })
+      .catch((error) => { if (error.status === 404 || error.status === 400) gone(); });
+  };
+  // Open: replay only the TAIL of the kept buffer — an idle terminal shows its prompt immediately, and a
+  // restored tab whose terminal died (the editor restarted while the window was closed) gets the 404 at once.
+  // The bus only carries NEW events, so without this the view would hang black until the shell next outputs.
+  // Replaying the whole kept buffer (up to 4 MB) in one write would block the page for tens of seconds on a
+  // busy terminal — keys typed meanwhile would all paint at once when it ends.
+  const TAIL_BYTES = 128 * 1024;
+  termOutput(id, Number.MAX_SAFE_INTEGER, 0)  // probe: where the buffer ends (empty chunk, no wait)
+    .then((probe) => termOutput(id, Math.max(0, probe.at - TAIL_BYTES), 0)
+      .then((out) => {
+        if (out.at >= after) { after = out.at; writeChunk(out.chunk); }
+        if (!out.alive || !probe.alive) exited();
+      }))
+    .catch((error) => { if (error.status === 404 || error.status === 400) gone(); });
+  const off = onTerm(id, (ev) => {
+    if (ev.reset) { resync(); return; }  // the editor restarted: the id and buffer may be gone
+    const bytes = ev.chunk ? atob(ev.chunk).length : 0;
+    if (ev.chunk && ev.at - bytes === after) {
+      writeChunk(ev.chunk);
+      after = ev.at;
+    } else if (ev.chunk) {
+      resync();  // a gap: the bus dropped old events
+    } else {
+      after = ev.at;
     }
-  }
-  poll();
+    if (!ev.alive) exited();
+  });
 
   const termPane = element('div', { class: 'pane term-pane' }, host);
   const viewEl = element('div', { class: 'view' }, termPane);
@@ -167,7 +197,7 @@ export async function termView(id) {
     cycle,
     onClose: () => {
       // Detach only: the shell keeps running; the Terminals page is where a terminal is killed.
-      running = false;
+      off();
       observer.disconnect();
       term.dispose();
     },

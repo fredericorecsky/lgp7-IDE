@@ -3,8 +3,8 @@
 // or a typed path); the server stores the choice in settings.user.toml and searches it.
 
 import { changeRoot, getSetup, saveSetup, setupFolders } from './api.js';
-import { openModal } from './components/modal.js';
-import { clear, element } from './dom.js';
+import { openModal } from '/static/vendor/lgp7/js/index.js';
+import { clear, element } from '/static/vendor/lgp7/js/index.js';
 
 // The dialog: answers the chosen folder once `save(path)` accepts it, or null when cancelled (cancellable only).
 async function chooseFolder({ title, message, start, choose, cancellable, save }) {

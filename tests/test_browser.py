@@ -33,6 +33,20 @@ class BrowserTest(unittest.TestCase):
             self.assertEqual(command[:4], ['open', '-na', 'Chromium', '--args'])
             self.assertIn('--app=http://127.0.0.1:8765', command)
 
+    def test_app_command_linux_scale_factor(self):
+        which = lambda name: '/usr/bin/chromium' if name == 'chromium' else None  # noqa: E731
+        with unittest.mock.patch.object(sys, 'platform', 'linux'), unittest.mock.patch('editor.browser.shutil.which', side_effect=which), \
+                unittest.mock.patch.dict('os.environ', {'XDG_DATA_HOME': '/tmp/xdg'}):
+            native = browser.app_command('http://127.0.0.1:8765')
+            scaled = browser.app_command('http://127.0.0.1:8765', 1.5)
+            self.assertNotIn('--force-device-scale-factor=1.5', native)  # scale 1: no flag
+            self.assertEqual(scaled[-1], '--force-device-scale-factor=1.5')
+
+    def test_app_command_macos_ignores_the_scale(self):
+        with unittest.mock.patch.object(sys, 'platform', 'darwin'), unittest.mock.patch('pathlib.Path.exists', return_value=True):
+            command = browser.app_command('http://127.0.0.1:8765', 1.5)
+            self.assertFalse(any(arg.startswith('--force-device-scale-factor') for arg in command))
+
 
 if __name__ == '__main__':
     unittest.main()

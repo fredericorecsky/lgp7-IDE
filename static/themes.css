@@ -39,3 +39,27 @@
 .cm-s-borland .cm-link { color: #55ffff; text-decoration: underline; }
 .cm-s-borland .cm-error { color: #ffffff; background: #a80000; }
 .cm-s-borland .CodeMirror-matchingbracket { color: #000 !important; background: #55ffff; }
+/* The editor themes to match (Appearance -> Editor theme): ludicrous (dark) and ludicrous-light. */
+.cm-s-ludicrous.CodeMirror { background: #000; color: #fff; }
+.cm-s-ludicrous .CodeMirror-gutters { background: #000; border: 0; }
+.cm-s-ludicrous .CodeMirror-linenumber { color: #555; }
+.cm-s-ludicrous .CodeMirror-cursor { border-left: 2px solid #1ba1e2; }
+.cm-s-ludicrous .CodeMirror-selected { background: #1ba1e2 !important; }
+.cm-s-ludicrous .cm-keyword { color: #1ba1e2; }
+.cm-s-ludicrous .cm-string { color: #8cbf26; }
+.cm-s-ludicrous .cm-comment { color: #666; }
+.cm-s-ludicrous .cm-number { color: #f09609; }
+.cm-s-ludicrous .cm-def { color: #ff0097; }
+
+.cm-s-ludicrous-light.CodeMirror { background: #fff; color: #000; }
+.cm-s-ludicrous-light .CodeMirror-gutters { background: #fff; border: 0; }
+.cm-s-ludicrous-light .CodeMirror-linenumber { color: #aaa; }
+.cm-s-ludicrous-light .CodeMirror-cursor { border-left: 2px solid #1ba1e2; }
+.cm-s-ludicrous-light .CodeMirror-selected { background: #bfe6f7 !important; }
+.cm-s-ludicrous-light .cm-keyword { color: #1080c0; }
+.cm-s-ludicrous-light .cm-string { color: #339933; }
+.cm-s-ludicrous-light .cm-comment { color: #8a8a8a; }
+.cm-s-ludicrous-light .cm-number { color: #c45f00; }
+.cm-s-ludicrous-light .cm-def { color: #d80073; }
+
+/* Appearance: one column of lowercase labels, the drop-downs lined up beside it. */

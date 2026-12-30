@@ -26,15 +26,14 @@ PLACEHOLDER = re.compile(r'\{[A-Za-z_]\w*\}')
 
 
 def _python(api):
-    configured = api.settings.get('python')
-    return api.which(str(Path(configured).expanduser())) if configured else None
+    return api.helper_python()
 
 
 def check(api):
-    if not _python(api):
-        return 'no plugins Python: run make plugins-venv, then set python in [plugins.sql] of settings.user.toml'
+    if not api.ensure_helper_env():
+        return 'no plugins Python yet: preparing plugins/.venv with uv sync (or set python in [plugins.sql] of settings.user.toml)'
     result = api.run([_python(api), '-I', str(HELPER)], input='SELECT 1', timeout=15)
-    return None if result.returncode == 0 else f'the plugins venv cannot parse: {result.stderr.strip()[-200:]}'
+    return None if result.returncode == 0 else f'the plugins environment cannot parse: {result.stderr.strip()[-200:]}'
 
 
 def _parse(api, text):
